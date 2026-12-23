@@ -63,17 +63,9 @@ This is the planning phase. Goal: convert a messy task description into a locked
 
 ### Step 0.1 — Read the foundation files
 
-Read in this order (unless `--skip-prompt`):
+Unless `--skip-prompt`, read `{{PROJECT_ROOT}}/{{RULES_PATH}}` once. It stays in context for Phase 2.
 
-1. `PROMPT_GENERATOR.md` — the prompt-generator framework, if it is available in this environment. It is an optional external reference: when absent, apply the Phase 0 discipline described below directly.
-2. `{{PROJECT_ROOT}}/CLAUDE.md` — project anchor
-3. `{{PROJECT_ROOT}}/{{RULES_PATH}}` — full rules file
-4. The project's memory files, under `{{MEMORY_DIR_HINT}}` (already loaded into your context — re-reference consciously):
-   - `project_scope.md`
-   - `project_features.md`
-   - `project_audits.md`
-   - `project_vendors.md`
-   - `feedback_seniority_and_workflow.md`
+`CLAUDE.md` and the memory files under `{{MEMORY_DIR_HINT}}` are already loaded into context: use them, do not read them again. Read `PROMPT_GENERATOR.md` only if the user names it.
 
 If you skip this step (because `--skip-prompt`), say so explicitly: "⚠ Skipping Phase 0 — no scope-lock will be enforced." Then go straight to Phase 1.
 
@@ -195,20 +187,6 @@ As a <role>, I want <goal>, so that <benefit>.
 | Rule | Why it applies |
 |---|---|
 | `<id>` <title> | <one-line reason> |
-
-### PG principles applied (from PROMPT_GENERATOR.md + senior baseline)
-ALWAYS list these explicitly, so the user can see the skill is enforcing them:
-- Senior architect / full-stack / UI-UX / DBA / security baseline (Google/Apple-level judgment)
-- SOLID + DRY, no over-engineering, no premature abstraction
-- Story first (W-07), stay inside the story (Q-19): no refactors, removals or tooling the scenarios don't need
-- One fact, one column (D-07); every API field has a named consumer (Q-20)
-- Reuse before create (Q-11) — grep codebase first; new helpers go in shared locations
-- No over-comments (Q-12) — explain WHY not WHAT
-- ISO 27001 + OWASP Top 10 awareness
-- Env-gated user-friendly errors (S-13) — no raw server / SQL / stack / third-party errors in production UI
-- Tests run with `--env=testing` / `APP_ENV=testing` / `.env.testing` (Q-10)
-- Performance / Web Vitals designed in for any frontend change (PERF rules) — LCP element paints immediately, loading states are FCP-contentful, no heavy/disabled deps in the shared bundle, verify the production bundle before deploy. Do it right while implementing, not as a post-hoc fix.
-- Read context (CLAUDE.md + rules + memory + audit) before writing code (W-01)
 
 ### Audit / spec references
 - Audit: [<file>](<audit-md-link>) — <one-line>
@@ -400,20 +378,19 @@ Same as the original `/x-implement` Phase 2. Audit YOUR OWN work against every r
 
 `git status --porcelain` in each affected repo. Filter to scannable code files (exclude lockfiles, generated files, binaries).
 
-### Step 2.2 — Read the rules fresh
+### Step 2.2 — Rules
 
-Read `{{RULES_PATH}}` again. The user may have added rules between Phase 0 and Phase 2.
+Use the rules read in Step 0.1. Re-read `{{RULES_PATH}}` only if `git status` shows it changed during the run.
 
-### Step 2.3 — Audit each file against EVERY rule
+### Step 2.3 — Audit the diff
 
-For each modified file:
-1. Read in full
-2. For each rule: apply the Detect pattern, record violations with file:line + rule ID + snippet + fix text
-3. Don't shortcut. Don't stop after one violation per file.
+Audit `git diff` of the file set, not whole files. Read a whole file only when a hunk's context is not enough to judge it.
+
+Check the rules in the contract's "Rules that will apply" table, plus the always-on checks below. Record each violation with file:line, rule ID, snippet and fix. Don't stop after one violation per file.
 
 **Performance (PERF rules) is mandatory when the change touches frontend.** For any modified page / route / component / image / font / provider / dependency / loading state, walk the PERF rules: LCP element not hidden by `opacity:0`, loading states FCP-contentful, above-fold image prioritized, no heavy/disabled-feature dep added to the shared/root bundle, loading-state streaming on client-gated routes. **If the change added a dependency, a top-level/provider import, or a heavy component, run the production build (PERF-09) and confirm no heavy dep leaked into the guest/shared first-load bundle and per-route bundle size didn't regress — this is the gate before any deploy.** This is a safety net; the real fix is to design these in during Phase 1, not patch them here. Auto-fix PERF violations you introduced; report structural ones as follow-ups.
 
-**Q-12 is mandatory on every file you wrote or edited.** For each new/modified non-trivial or exported function, method, or class, verify it has a concise doc comment (purpose + `@param`/`@returns` in the language's convention) and that line-level comments stay minimal (WHY, not WHAT). Never run only the Q-13 character scan and call the self-check done — Q-12 is a semantic check with no regex, so it must be walked deliberately, every time.
+**Q-12** was handled in Step 1.7. Re-check only that each new non-trivial exported function or class has one concise doc comment, and that no symbol is documented twice.
 
 **Q-17 and Q-18 are mandatory on every change.** Grep the diff for tracking ids (`git diff | grep -nE '^\+.*(E[0-9]{1,2}-S[0-9]{1,2}|[Aa]udit #?[A-Z]*[0-9]+|\((B-LV|M-FL|[A-Z])-[0-9]{2}\))'`) and rewrite any hit as the behaviour or threat it stands for; a backlog prompt naming its story is not a reason to repeat the id in code. Any commit message you draft uses a Conventional Commits subject with no story id.
 
@@ -443,8 +420,6 @@ print(f"Q-13 hits: {hits}")
 Then grep the same files for `&mdash;`, `&ndash;`, `&hellip;` (these render literally when they live in JS string literals). Also walk the AI-tell vocabulary list in `{{RULES_PATH}}` (uniquely sensitive, critically, leverage, robust, tapestry, …) against every file you wrote or edited.
 
 False positive watch: ignore matches in comments/markdown/test fixtures unless the rule explicitly applies.
-
-**Q-12 over-commenting is mandatory on every file you wrote or edited — scan it on EVERY run, same status as Q-13.** Read your own added/changed comments and confirm: (1) no symbol is documented twice (per-field JSDoc on an interface/props AND a duplicate `@param` block on its function — pick one); (2) no `/** */` or `//` on self-explanatory fields/props/enum members whose name already says it; (3) no per-line comments paraphrasing the next line / a comment on nearly every line; (4) no essay docblocks where 1–2 lines suffice; (5) non-trivial exported functions/classes still have ONE concise doc comment. Auto-fix over-commenting (collapse to one concise doc + WHY-only inline notes) the same way you auto-fix Q-13. Bias check: when you add a comment, ask "does the code already say this?" — if yes, delete it.
 
 ### Step 2.4 — Fix violations
 
@@ -550,24 +525,6 @@ Every item is observable. The run isn't finished until each is true, or the repo
 - [ ] For a backlog story, the same steps are written under the story above its QA checklist
 - [ ] Nothing outside the scope contract was modified
 
-### Step 2.8 — Troubleshooting: symptom to root cause
-
-When a run goes wrong, find the symptom here rather than re-deriving the cause.
-
-| Symptom | Root cause | Fix |
-|---|---|---|
-| Phase 2 flagged a new inline block comment | Step 1.7 was skipped | Run Step 1.7 on the diff before Phase 2, not after. Treat it as a process bug |
-| The diff touched files nobody agreed to | Step 1.4 was not honored | Revert the out-of-scope edits, then re-negotiate. Silent widening is the #1 failure mode |
-| A question was asked that `Grep` could answer | Step 0.4 was scored before detection ran | Score axes only after Step 0.3's searches |
-| 4+ questions were asked | The task was too vague, but got a questionnaire | Stop and say the task needs detail. Name what is missing |
-| Tests were written but never run | The W-05 preflight failed and the run was skipped quietly | Put the preflight failure at the TOP of the report, with the env file and database it would have loaded |
-| A test run wiped development data | The suite loaded the default env, pointing at the dev database | Never run without naming the env file and database first. `--env=testing` is not optional |
-| Project rules vanished after a kit sync | `rules.md` had no sentinel, so the sync rebuilt it from the kit | Run `repair-sentinel.sh <project>` before syncing. Keep the in-project `.bak-<ts>` |
-| The plan-mode hook didn't fire | The hook isn't registered for this target in the agent's settings | Re-run `install-plan-hook.sh <project> <target>` |
-| The report says done, but the feature doesn't work | Completion was inferred from edits, not verified | Run it. Report actual output, failures included |
-| The user asks where to test, or what to click | Step 2.6.1 was skipped or its steps were vague | Rewrite How to test it with the URL or endpoint, exact labels and an expected result per step |
-| A user saw raw SQL or a stack trace | A new error path shipped without env gating (S-13) | Gate the detail on the environment; plain message in production |
-
 ---
 
 ## Constraints (hard rules for this skill)
@@ -581,19 +538,6 @@ When a run goes wrong, find the symptom here rather than re-deriving the cause.
 - **Don't auto-fix structural changes**. If a rule fix needs a DB migration, a new file, or a new package, REPORT it.
 - **Use markdown links** for every file:line reference: `[file:line](abs-path#Ln)`.
 - **Don't read files you don't need**. Phase 0 reads the foundation files; Phase 1 reads only the in-scope files.
-
-## Why this skill exists
-
-The user asked for ONE command that:
-1. Asks the right questions before implementing (no scope creep, no ambiguity)
-2. Cross-references all the project context (rules, audit, spec, memory)
-3. Executes the work scoped tightly
-4. Self-checks the work against the rules
-5. Reports clearly
-
-This is that command. It's the canonical entry point for any non-trivial work in {{PROJECT_NAME}}.
-
-`/x-prompt <task>` is a thin alias that calls this with `--plan-only`. Same skill, different default flag.
 
 ## Argument
 
