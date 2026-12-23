@@ -28,7 +28,7 @@
     "frontend": "",
     "backend": ""
   },
-  "sync": {"tags": true, "assignees": true, "dependencies": true, "links": true},
+  "sync": {"tags": true, "assignees": true, "dependencies": true, "links": true, "description": true},
   "git": {
     "pr_tag": "pr-<repo>-<n>",
     "branch_status": {"opened": "in review", "development": "qa", "production": "done"}

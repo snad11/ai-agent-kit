@@ -508,7 +508,7 @@ By stack:
 
 - Several changes in one run → one short block per change, most important first.
 - Something can't be tested by hand yet (blocked API, UI-only screen) → say so in one line instead of inventing steps.
-- **Backlog stories**: when the work is a story in `specs/backlogs/`, also write the same steps under that story, above its `**QA checklist**`, headed `**How to test**`. Replace an older block if one is there. Then set its status line to `- [x] **Done** (YYYY-MM-DD, committed <sha> on <branch>)` and, if `specs/pm.json` exists, run `/x-backlog sync` with apply so the PM matches. When a pull request opens for the story, run `/x-backlog pr <story> <repo> <number>` so the `pm-sync` workflow moves the task.
+- **Backlog stories**: when the work is a story in `specs/backlogs/`, also write the same steps under that story, above its `**QA checklist**`, headed `**How to test**`, replacing the planned block written with the story. Then set its status line to `- [x] **Done** (YYYY-MM-DD, committed <sha> on <branch>)` and, if `specs/pm.json` exists, run `/x-backlog sync` with apply so the PM matches; the card description then shows the final steps to whoever tests it. When a pull request opens for the story, run `/x-backlog pr <story> <repo> <number>` so the `pm-sync` workflow moves the task.
 
 ### Step 2.7 — Required outcomes (verify before you hand back)
 

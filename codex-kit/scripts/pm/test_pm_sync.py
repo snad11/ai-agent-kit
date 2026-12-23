@@ -22,11 +22,31 @@ FIXTURE = """# Test backlog
 
 As an admin, I want switches, so that rollout is safe.
 
+- Given a switch is off / When I open Settings / Then the screen is hidden.
+- Given no permission / When I toggle / Then I see "Not allowed".
+
 **Depends on:** E28-S2
 **Touches:** `api/app/`, `web/src/`
 **Tags:** backend, `feature`, made-up
 **Assignee:** backend
 **Links:** E29-S1
+
+**Tests:** registry returns switches.
+
+**How to test**
+
+1. Start: `make up`. Go to http://localhost:3000/settings.
+2. Click **Switches** -> expect the list of switches.
+
+```
+curl -s localhost:8000/switches
+```
+
+3. Failure case: sign in as a viewer and toggle -> expect "Not allowed".
+
+**QA checklist**
+
+- [ ] list shows
 
 ### E28-S2 - App reads switches
 
@@ -65,7 +85,7 @@ CFG = {"pm": "clickup", "clickup": {"default_list": "L1"},
 def task(name, status, parent=None, **kw):
     return {"name": name, "status": status, "parent": parent, "tags": kw.get("tags", []),
             "assignees": kw.get("assignees", []), "depends_on": kw.get("depends_on", []),
-            "links": kw.get("links", [])}
+            "links": kw.get("links", []), "description": kw.get("description", "")}
 
 
 class SyncTest(unittest.TestCase):
@@ -145,7 +165,7 @@ class SyncTest(unittest.TestCase):
                  "t2": task("E28-S2 App reads switches", "in review", "epic28"),
                  "t3": task("E29-S1 Signup", "needs decision", links=["t1"]),
                  "t4": task("E29-S2 Switcher", "to do")}
-        ops, _ = ps.plan([self.file], mapping, tasks, CFG, self.st)
+        ops, _ = ps.plan([self.file], mapping, tasks, {**CFG, "sync": {"description": False}}, self.st)
         kinds = sorted((a["op"], a["sid"]) for a in ops)
         self.assertEqual(kinds, [("assign", "E28-S1"), ("push", "E28-S1"), ("push", "E28-S2"),
                                  ("reparent", "E28-S1"), ("tag", "E28-S1")])
@@ -158,6 +178,44 @@ class SyncTest(unittest.TestCase):
         self.assertIn(("create_epic", "E28"), [(a["op"], a.get("epic")) for a in ops])
         pull = next(a for a in ops if a["op"] == "pull")
         self.assertEqual((pull["sid"], pull["box"], pull["label"]), ("E28-S1", "q", "QA"))
+
+    def test_parser_reads_acceptance_and_how_to_test(self):
+        _, stories = ps.parse_backlog(self.file)
+        s1 = stories[0]
+        self.assertEqual(len(s1["accept"]), 2)
+        self.assertTrue(s1["how_to_test"].startswith("1. Start: `make up`"))
+        self.assertIn("curl -s localhost:8000/switches", s1["how_to_test"])
+        self.assertTrue(s1["how_to_test"].endswith('expect "Not allowed".'))
+        self.assertNotIn("QA checklist", s1["how_to_test"])
+        self.assertIsNone(stories[1]["how_to_test"])
+
+    def test_card_description_carries_steps_and_hash(self):
+        _, stories = ps.parse_backlog(self.file)
+        text, digest = ps.card_description(stories[0], self.file)
+        self.assertIn("**Acceptance**", text)
+        self.assertIn("**How to test**\n\n1. Start", text)
+        self.assertTrue(text.endswith(f"backlog-sync: {digest}"))
+        self.assertIn("not written yet", ps.card_description(stories[1], self.file)[0])
+
+    def test_plan_describes_only_when_story_text_changed(self):
+        mapping = {"E28": "epic28", "E28-S1": "t1"}
+        _, stories = ps.parse_backlog(self.file)
+        cfg = {**CFG, "sync": {"dependencies": False, "links": False}}
+        current = ps.card_description(stories[0], self.file)[0]
+        tasks = {"t1": task("E28-S1 Switch registry", "to do", "epic28", tags=["backend", "feature"],
+                            assignees=["42"], description=current)}
+        ops, _ = ps.plan([self.file], mapping, tasks, cfg, self.st)
+        self.assertNotIn(("describe", "E28-S1"), [(a["op"], a.get("sid")) for a in ops])
+        self.file.write_text(self.file.read_text().replace("expect the list of switches", "expect 3 switches"))
+        ops, _ = ps.plan([self.file], mapping, tasks, cfg, self.st)
+        self.assertIn(("describe", "E28-S1"), [(a["op"], a.get("sid")) for a in ops])
+
+    def test_missing_how_to_test_warns_and_still_creates(self):
+        ops, warnings = ps.plan([self.file], {"E29": "list:1"}, {}, CFG, self.st)
+        self.assertIn("E29-S2", [a["story"]["id"] for a in ops if a["op"] == "create"])
+        self.assertTrue(any(w.startswith("E29-S2: no How to test") for w in warnings))
+        self.assertFalse(any(w.startswith("E28-S2: no How to test") for w in warnings))  # done
+        self.assertFalse(any(w.startswith("E28-S1: no How to test") for w in warnings))
 
     def test_status_table(self):
         out = io.StringIO()

@@ -6,7 +6,10 @@ Reads specs/pm.json (or $PM_CONFIG). Per story (### E<n>-S<m> - Title) it:
   - merges the status: the side further along wins, a status marked "wins" (Cancelled) wins on
     either side, nothing moves backwards unless --prefer backlog is given,
   - adds the story's **Tags:**, **Assignee:**, **Depends on:** and **Links:** to the task.
-    It only ever adds: tags, people and links set by hand in the PM stay.
+    It only ever adds: tags, people and links set by hand in the PM stay,
+  - writes the card description from the story: the usage story, its Given / When / Then lines
+    and its **How to test** steps. The backlog owns the description: when that text changes in the
+    file (a backlog-sync hash line on the card tells), the next sync rewrites it.
 A status pulled from the PM rewrites only that story's status line in the backlog file.
 
 Usage (run from the project root):
@@ -20,7 +23,7 @@ Usage (run from the project root):
 The API token comes from $CLICKUP_TOKEN or the macOS Keychain service named in pm.json.
 It is never printed or written.
 """
-import argparse, datetime, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, datetime, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 DEFAULT_CONFIG = "specs/pm.json"
@@ -41,6 +44,10 @@ STORY_RE = re.compile(r"^### (E\d+-S\d+)\s*[-\u2013:]\s*(.*?)\s*$")
 EPIC_RE = re.compile(r"^## Epic (\d+):\s*(.*?)\s*$")
 STATUS_RE = re.compile(r"^- \[(.)\] \*\*([^*]+)\*\*(.*)$")
 FIELD_RE = re.compile(r"^\*\*(Touches|Tags|Assignee|Depends on|Links):\*\*\s*(.*)$")
+HOW_TO_TEST_RE = re.compile(r"^\*\*How to test( it)?:?\*\*:?\s*$", re.I)
+BLOCK_END_RE = re.compile(r"^(\*\*[^*]+\*\*|#{2,3} )")
+ACCEPT_RE = re.compile(r"^- (Given|When|Then)\b")
+SYNC_LINE = "backlog-sync:"
 ID_RE = re.compile(r"\bE\d+-S\d+\b")
 RANGE_RE = re.compile(r"\b(E\d+)-S(\d+) to (?:E\d+-)?S(\d+)\b")
 
@@ -105,13 +112,27 @@ def parse_backlog(path):
             sid = m.group(1)
             current = {"id": sid, "title": m.group(2), "epic": sid.split("-")[0], "box": None,
                        "line_no": None, "story": "", "touches": "", "tags": [], "assignee": [],
-                       "depends_on": [], "links": []}
+                       "depends_on": [], "links": [], "accept": [], "how_to_test": None}
             stories.append(current)
+            reading_test = fence = False
             continue
         if line.startswith("## "):
             current = None
             continue
         if not current:
+            continue
+        if reading_test:
+            if line.lstrip().startswith("```"):
+                fence = not fence
+            if fence or line.lstrip().startswith("```") or not BLOCK_END_RE.match(line):
+                current["how_to_test"].append(line)
+                continue
+            reading_test = False
+        if HOW_TO_TEST_RE.match(line):
+            current["how_to_test"], reading_test, fence = [], True, False
+            continue
+        if ACCEPT_RE.match(line):
+            current["accept"].append(line)
             continue
         s = STATUS_RE.match(line)
         if s and current["line_no"] is None:
@@ -132,7 +153,34 @@ def parse_backlog(path):
                 current["links"] = ID_RE.findall(value)
         elif line.startswith("As ") and not current["story"]:
             current["story"] = line
+    for s in stories:
+        if s["how_to_test"] is not None:
+            s["how_to_test"] = "\n".join(s["how_to_test"]).strip("\n") or None
     return epics, stories
+
+
+def show_path(path):
+    """The backlog path as the team sees it: relative to the project root when it is inside it."""
+    p = Path(path).resolve()
+    try:
+        return p.relative_to(Path.cwd()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def card_description(story, path):
+    """The PM card text for a story, ending in a hash line so sync can tell when it is stale."""
+    parts = [story["story"] or story["title"]]
+    if story["accept"]:
+        parts.append("**Acceptance**\n\n" + "\n".join(story["accept"]))
+    if story["how_to_test"]:
+        parts.append("**How to test**\n\n" + story["how_to_test"])
+    else:
+        parts.append("**How to test:** not written yet - see the backlog file.")
+    parts.append(f"Full story: {show_path(path)}")
+    text = "\n\n".join(parts)
+    digest = hashlib.sha1(text.encode()).hexdigest()[:10]
+    return f"{text}\n\n{SYNC_LINE} {digest}", digest
 
 
 def execution_order(path):
@@ -237,6 +285,7 @@ class ClickUp:
                                    if d.get("task_id") == t["id"]],
                     "links": [x for l in t.get("linked_tasks", [])
                               for x in (l.get("task_id"), l.get("link_id")) if x and x != t["id"]],
+                    "description": t.get("text_content") or t.get("description") or "",
                 }
             if r.get("last_page", True) or not r.get("tasks"):
                 return found
@@ -266,7 +315,8 @@ ADAPTERS = {"clickup": ClickUp}
 
 def plan(files, mapping, tasks, cfg, statuses, prefer=None):
     """Build the list of actions without touching anything."""
-    sync = {"tags": True, "assignees": True, "dependencies": True, "links": True, **cfg.get("sync", {})}
+    sync = {"tags": True, "assignees": True, "dependencies": True, "links": True, "description": True,
+            **cfg.get("sync", {})}
     actions, warnings, all_stories = [], [], {}
     for f in files:
         epics, stories = parse_backlog(f)
@@ -286,6 +336,8 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
             people, bad_people = resolve_assignees(s, cfg)
             warnings += [f"{s['id']}: tag '{t}' is not in pm.json tags; add it there and in the PM" for t in bad_tags]
             warnings += [f"{s['id']}: assignee '{p}' is not in pm.json assignees" for p in bad_people]
+            if not s["how_to_test"] and s["box"] not in ("x", "-"):
+                warnings.append(f"{s['id']}: no How to test block; testers will not know how to check it")
             want_name = f"{s['id']} {s['title']}"
             tid = mapping.get(s["id"])
             if not tid or tid not in tasks:
@@ -306,6 +358,10 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
                 row = statuses.by_pm[step[1]]
                 actions.append({"op": "pull", "sid": s["id"], "file": f, "line_no": s["line_no"],
                                 "box": row["box"], "label": row["label"], "was": want_status, "status": step[1]})
+            if sync["description"]:
+                _, digest = card_description(s, f)
+                if f"{SYNC_LINE} {digest}" not in t.get("description", ""):
+                    actions.append({"op": "describe", "id": tid, "sid": s["id"], "story": s, "file": f})
             if sync["tags"]:
                 for tag in tags:
                     if tag not in t.get("tags", []):
@@ -343,7 +399,7 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
     for a in [a for a in actions if a["op"] == "create_epic"]:
         mapping[a["epic"]] = adapter.create_task(default_list, {
             "name": f"{a['epic']} {a['title']}", "status": statuses_first, "tags": ["epic"],
-            "description": f"Epic. Stories and detail: {Path(a['file']).as_posix()}"})
+            "description": f"Epic. Stories and detail: {show_path(a['file'])}"})
         save_mapping(map_file, mapping)
     for a in actions:
         op = a["op"]
@@ -352,7 +408,7 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
             ref = mapping.get(s["epic"], "")
             body = {"name": f"{s['id']} {s['title']}", "status": a["status"],
                     "tags": sorted(set(a["tags"] + repo_tags(s["touches"], repos))),
-                    "description": f"{s['story']}\n\nFull story: {Path(a['file']).as_posix()}"}
+                    "markdown_description": card_description(s, a["file"])[0]}
             if a["assignees"]:
                 body["assignees"] = [int(i) if i.isdigit() else i for i in a["assignees"]]
             list_id = default_list
@@ -366,6 +422,8 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
             adapter.update_task(a["id"], {"name": a["name"]})
         elif op == "reparent":
             adapter.update_task(a["id"], {"parent": a["parent"]})
+        elif op == "describe":
+            adapter.update_task(a["id"], {"markdown_description": card_description(a["story"], a["file"])[0]})
         elif op == "push":
             adapter.update_task(a["id"], {"status": a["status"]})
         elif op == "pull":
@@ -392,6 +450,8 @@ def describe(a):
         return f"rename        {a['sid']} -> {a['name']}"
     if op == "reparent":
         return f"reparent      {a['sid']} -> epic task {a['parent']}"
+    if op == "describe":
+        return f"describe      {a['sid']} (story text changed)"
     if op == "push":
         return f"push status   {a['sid']} PM {a['was']} -> {a['status']}"
     if op == "pull":

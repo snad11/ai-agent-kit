@@ -45,6 +45,8 @@ python3 -I <scripts>/pm/pm_sync.py tag-pr E1-S1 <repo> <pr number>   # link a st
 
 - The status that is further along wins, on either side. Cancelled wins on either side. Nothing moves backwards; to move a story back on purpose, add `--prefer backlog`.
 - The sync only adds tags, assignees, dependencies and links. What someone set by hand in the PM stays.
+- The card description comes from the story: the usage story, its Given / When / Then lines and its **How to test** steps. The backlog owns it, so when that text changes in the file the next sync rewrites the card. Put discussion in PM comments, not in the description.
+- Every story has a **How to test** block above its QA checklist: where to start, numbered actions with what should appear, and one failure case. It is a plan when the story is written; `/x-implement` replaces it with the real steps at Done, and the sync puts them on the card. A story without one still syncs, with a warning.
 - **Depends on** becomes a "waiting on" dependency in the PM; **Links** becomes a task link.
 - When a pull request opens or merges, the `pm-sync` workflow moves tasks tagged `pr-<repo>-<n>` (map in the `PM_BRANCH_STATUS` repo variable).
 - Run the sync at the start of a session and after every status change.

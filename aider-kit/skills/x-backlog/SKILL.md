@@ -46,7 +46,9 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
    - `**Tags:**` from `pm.json` `tags` only: one area (frontend, backend, ...) and one type (feature, bug, upgrade, ...)
    - `**Assignee:**` a key of `pm.json` `assignees` (usually the area). Leave it out when the map has no one for that area; never guess a person
    - `**Links:**` related stories that do not block (optional)
-   - `**Prompt**`, `**Tests:**`, `**QA checklist**`
+   - `**Prompt**`, `**Tests:**`
+   - `**How to test**` (required, every story, UI tweaks and cleanups included): numbered steps with the start command or environment and the entry point (URL, screen or endpoint), each action with the exact label and what should appear, and one failure case with its expected error. Web: URL + clicks. Backend: a Postman or curl request with the expected status and key fields. Mobile: screens + taps. Cleanup or refactor: what to open to see that nothing changed. Steps are a plan now; `/x-implement` replaces them with the real ones at Done (W-09)
+   - `**QA checklist**`
 5. **Split by area and link.** When the same outcome needs backend and frontend work, write one story per area. The frontend story gets `**Depends on:** <backend story>` when it needs the API first, otherwise `**Links:**`. Contract changes go backend first.
 6. **Rewrite the execution order** of the file: table `| Order | Story | Area | Depends on | Why now |`, dependencies before dependents, quick independent stories early, stories waiting on a decision in a `Blocked` row. Update the epic's own order table if the file has one, the header's `(x of N stories done)` and the index row.
 7. **Mirror to the PM** when `pm` is not `none`:
@@ -88,7 +90,7 @@ Ask one question at a time and wait for each answer. Read live values from the P
 
 ## Mode: sync
 
-`pm_sync sync`, show the plan, then `pm_sync sync --apply` after the user's go (or straight away inside `/x-implement`, which asks for it). Pass `--prefer backlog` only when the user wants a status moved back. List the warnings (unknown tags or people) for the user to fix in `pm.json` or the PM.
+`pm_sync sync`, show the plan, then `pm_sync sync --apply` after the user's go (or straight away inside `/x-implement`, which asks for it). Pass `--prefer backlog` only when the user wants a status moved back. List the warnings (unknown tags or people) for the user to fix in `pm.json` or the PM. For each `no How to test block` warning, offer to write the missing block from the story and the code it touches, then sync again so the card gets it. `describe` lines mean the story text changed and the card description will be rewritten from the file.
 
 ## Mode: status
 

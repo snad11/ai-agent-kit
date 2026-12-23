@@ -18,7 +18,7 @@
 
 - Usage story first (W-07); stay inside the story (Q-19).
 - Tests with each story (W-02), run against the testing environment (W-05).
-- End with a How to test block under the story (W-09).
+- How to test under every story: planned when the story is written, replaced with the real steps at Done (W-09). The PM card shows it.
 
 ## Execution order
 
@@ -49,6 +49,12 @@ As a <role>, I want <goal>, so that <benefit>.
 <What to build, where, what to reuse. Enough for /x-implement to lock scope.>
 
 **Tests:** <what the tests assert>
+
+**How to test**
+
+1. Start: <command or environment>. Go to <URL / screen / endpoint>.
+2. <Action with the exact label> -> expect <result>.
+3. Failure case: <wrong input or missing data> -> expect <error message or state>.
 
 **QA checklist**
 
