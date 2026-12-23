@@ -52,6 +52,7 @@ For any non-trivial task (anything beyond a typo/rename):
 | `/x-check-file <path>` | Audit a single file against the rules |
 | `/x-add-rule <category> <description>` | Append a new rule to `{{RULES_PATH}}` with auto-numbering |
 | `/x-audit` | Deep file-by-file codebase audit into `audits/` |
+| `/x-backlog <what you want>` | Add work as stories to the backlog folder (new dated backlog or appended), rewrite the execution order and mirror it to the PM board with statuses, tags, assignees and links. Also `setup`, `sync`, `status`, `link`, `pr` |
 
 ### `PG` shorthand (Prompt Generator trigger)
 

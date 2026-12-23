@@ -43,7 +43,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_WORKFLOW="${SCRIPT_DIR}/../workflows/x-check.yml"
 SOURCE_HOOK="${SCRIPT_DIR}/x-precommit.sh"
 SOURCE_GATE="${SCRIPT_DIR}/../templates/ci/verified_tree.sh"
+SOURCE_PM="${SCRIPT_DIR}/../workflows/pm-sync.yml"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+# pm-sync.yml moves PM tasks on PR events; only staged when specs/pm.json picks a PM it supports.
+pm_sync_wanted() {
+    [ -f "$SOURCE_PM" ] && [ -f "${PROJECT_ROOT}/specs/pm.json" ] \
+        && grep -Eq '"pm"[[:space:]]*:[[:space:]]*"clickup"' "${PROJECT_ROOT}/specs/pm.json"
+}
 
 # ============================================================
 # Repo auto-detection
@@ -94,6 +101,8 @@ ${BOLD}What it installs:${NC}
     1. .github/workflows/x-check.yml   ← the workflow definition
     2. .github/scripts/x-precommit.sh  ← the rule scanner the workflow calls
     3. .github/scripts/verified_tree.sh ← the W-06 tree-SHA gate (skips an already-scanned tree)
+    4. .github/workflows/pm-sync.yml   ← only when specs/pm.json says "pm": "clickup"; moves PM
+                                         tasks on PR events (needs CLICKUP_TOKEN, CLICKUP_TEAM_ID)
 
 ${BOLD}After install - important:${NC}
     The installer stages the files but does NOT commit them. You must:
@@ -195,6 +204,9 @@ install_for_repo() {
     install_one "$SOURCE_WORKFLOW" "$workflow_target" "workflow" ".github/workflows/x-check.yml" ""
     install_one "$SOURCE_HOOK" "$script_target" "script" ".github/scripts/x-precommit.sh" "exec"
     install_one "$SOURCE_GATE" "$gate_target" "tree gate" ".github/scripts/verified_tree.sh" "exec"
+    if pm_sync_wanted; then
+        install_one "$SOURCE_PM" "${repo_path}/.github/workflows/pm-sync.yml" "pm-sync workflow" ".github/workflows/pm-sync.yml" ""
+    fi
 
     # Stage the changes (don't commit)
     if [ "$installed_count" -gt 0 ]; then
@@ -202,6 +214,7 @@ install_for_repo() {
             cd "$repo_path"
             git add .github/workflows/x-check.yml .github/scripts/x-precommit.sh \
                 .github/scripts/verified_tree.sh 2>/dev/null || true
+            [ -f .github/workflows/pm-sync.yml ] && git add .github/workflows/pm-sync.yml 2>/dev/null || true
         )
         printf "  ${BLUE}staged${NC} for commit (run: cd %s && git diff --staged .github/)\n" "$repo_path"
     fi

@@ -27,7 +27,7 @@ in Aider.
 
 ## Commands
 
-This agent has no slash-command format. The seven skills ship as documented workflows inside `CONVENTIONS.md`, not as invokable commands.
+This agent has no slash-command format. The eight skills ship as documented workflows inside `CONVENTIONS.md`, not as invokable commands.
 
 ## Caveat
 

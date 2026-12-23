@@ -59,6 +59,17 @@ Don't skip. The audit + rules + memory all need this. **One question at a time:*
 
 Save answers to memory as you collect them (Phase 5 consolidates).
 
+### Phase 2b — Project management and backlog
+
+Ask, one at a time, after the project context:
+
+1. **Which PM tool?** `none`, `clickup` (default), `linear`, `jira`, `github-projects`, or another. Only ClickUp syncs today; for the others the choice is recorded and the backlog files stay the tracker.
+2. For anything but `none`, run the `x-backlog` skill in **setup** mode (`/x-backlog setup`; agents without commands follow its "Mode: setup" steps). It asks whether to connect the PM's MCP server **for this project only** (a client with its own account) or **for the whole machine**, has the user store a sync token in the Keychain themselves, reads the real lists, statuses, tags and members from the PM, asks the user to add missing tags and owners there (or to let the agent add tags), and writes `specs/pm.json`.
+3. **Backlog folder**: default `specs/backlogs/`. Create it with `<templates>/pm/backlogs-README.md` as its `README.md`.
+4. **Git link**: Phase 6's `install-workflows.sh` stages `pm-sync.yml` next to `x-check.yml` when `pm.json` says `clickup`. Tell the user which repo secret and variables it needs (`CLICKUP_TOKEN`, `CLICKUP_TEAM_ID`, optional `PM_BRANCH_STATUS`).
+
+From then on, `/x-backlog <what you want>` adds work to the right backlog and mirrors it to the PM.
+
 ### Phase 3 — Run the audit
 
 For each detected repo, launch a `general-purpose` agent (background, parallel if multiple) using the audit prompt template at `<project>/.agents/templates/audit-prompt.md`.
@@ -111,7 +122,8 @@ Every item is observable. The bootstrap isn't done until each is true. Verify, d
 - [ ] Every Phase 2 question was asked ONE at a time, and every answer is in the memory folder
 - [ ] `rules.md` exists, ends with the sentinel `<!-- kit-managed above — project rules below -->`, and its rule count is greater than the baseline's
 - [ ] Every detected stack has its rules module appended, and every appended module matches a stack that actually exists in the project
-- [ ] All 7 skills are present under the target's skills dir and contain no literal `{{TOKEN}}` text
+- [ ] All 8 skills are present under the target's skills dir and contain no literal `{{TOKEN}}` text
+- [ ] The PM question was asked: `specs/pm.json` exists with the user's choice (or they chose files-only), and the MCP scope they picked is the one configured
 - [ ] The anchor file (`AGENTS.md` and/or `CLAUDE.md`) exists and carries the cloned memory block
 - [ ] The pre-commit hook is installed AND was smoke-tested against one staged file
 - [ ] `x-check.yml` is staged alongside existing workflows, not over them, with

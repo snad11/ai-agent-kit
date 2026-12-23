@@ -34,6 +34,17 @@ Ask the user the project-context questions **one at a time**: what the project
 is, who uses it, what is in flight, what must never break, deploy targets,
 third-party services.
 
+### Phase 2b — Project management and backlog
+
+Ask, one at a time, after the project context:
+
+1. **Which PM tool?** `none`, `clickup` (default), `linear`, `jira`, `github-projects`, or another. Only ClickUp syncs today; for the others the choice is recorded and the backlog files stay the tracker.
+2. For anything but `none`, run the `x-backlog` skill in **setup** mode (`/x-backlog setup`; agents without commands follow its "Mode: setup" steps). It asks whether to connect the PM's MCP server **for this project only** (a client with its own account) or **for the whole machine**, has the user store a sync token in the Keychain themselves, reads the real lists, statuses, tags and members from the PM, asks the user to add missing tags and owners there (or to let the agent add tags), and writes `specs/pm.json`.
+3. **Backlog folder**: default `specs/backlogs/`. Create it with `<templates>/pm/backlogs-README.md` as its `README.md`.
+4. **Git link**: Phase 6's `install-workflows.sh` stages `pm-sync.yml` next to `x-check.yml` when `pm.json` says `clickup`. Tell the user which repo secret and variables it needs (`CLICKUP_TOKEN`, `CLICKUP_TEAM_ID`, optional `PM_BRANCH_STATUS`).
+
+From then on, `/x-backlog <what you want>` adds work to the right backlog and mirrors it to the PM.
+
 ### Phase 3 — Audit
 For each detected repo, run the audit in `.cursor/templates/audit-prompt.md`
 over every source file, line by line. Use background agents where the tool

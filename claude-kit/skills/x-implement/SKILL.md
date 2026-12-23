@@ -69,6 +69,10 @@ Unless `--skip-prompt`, read `{{PROJECT_ROOT}}/{{RULES_PATH}}` once. It stays in
 
 If you skip this step (because `--skip-prompt`), say so explicitly: "⚠ Skipping Phase 0 — no scope-lock will be enforced." Then go straight to Phase 1.
 
+### Step 0.1.1 — Backlog story
+
+If the task is a story in the backlog folder (`specs/pm.json` `backlog_dir`, default `specs/backlogs/`; an id like `E12-S3` or a story title), read that story block in full (status line, usage story, Depends on, Touches, Tags, Links, Prompt, Tests, QA checklist) and the backlog's "Facts" and "Rules every story carries" sections; they are the starting scope contract. If `specs/pm.json` exists, run `/x-backlog sync` (dry run) first to see whether the PM moved the story. When Phase 1 starts, set its status line to `- [~] **In progress**` and run `/x-backlog sync` with apply.
+
 ### Step 0.2 — Parse the task
 
 Apply STEP 1 of PROMPT_GENERATOR.md ("Intelligent Parsing"). Extract from the user's input:
@@ -504,7 +508,7 @@ By stack:
 
 - Several changes in one run → one short block per change, most important first.
 - Something can't be tested by hand yet (blocked API, UI-only screen) → say so in one line instead of inventing steps.
-- **Backlog stories**: when the work is a story in `specs/backlogs/`, also write the same steps under that story, above its `**QA checklist**`, headed `**How to test**`. Replace an older block if one is there.
+- **Backlog stories**: when the work is a story in `specs/backlogs/`, also write the same steps under that story, above its `**QA checklist**`, headed `**How to test**`. Replace an older block if one is there. Then set its status line to `- [x] **Done** (YYYY-MM-DD, committed <sha> on <branch>)` and, if `specs/pm.json` exists, run `/x-backlog sync` with apply so the PM matches. When a pull request opens for the story, run `/x-backlog pr <story> <repo> <number>` so the `pm-sync` workflow moves the task.
 
 ### Step 2.7 — Required outcomes (verify before you hand back)
 

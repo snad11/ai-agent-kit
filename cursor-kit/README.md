@@ -27,7 +27,7 @@ in Cursor.
 
 ## Commands
 
-The seven skills are installed as `mdc` commands in `.cursor/commands/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`.
+The eight skills are installed as `mdc` commands in `.cursor/commands/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`, `/x-backlog`.
 
 ## Caveat
 

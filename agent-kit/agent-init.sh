@@ -239,6 +239,19 @@ printf '  %sok%s workflows/x-check.yml\n' "$GREEN" "$NC"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.agents/templates/audit-prompt.md"
 printf '  %sok%s templates/audit-prompt.md\n\n' "$GREEN" "$NC"
 
+# PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).
+# Claude targets resolve scripts next to .claude/rules.md, so they get their own copy.
+install_pm() {
+    local home="$1"
+    mkdir -p "$home/scripts/pm" "$home/templates/pm" "$home/workflows"
+    cp "$KIT_DIR/scripts/pm/pm_sync.py" "$home/scripts/pm/pm_sync.py"
+    for f in "$KIT_DIR/templates/pm"/*; do subst_copy "$f" "$home/templates/pm/$(basename "$f")"; done
+    subst_copy "$KIT_DIR/workflows/pm-sync.yml" "$home/workflows/pm-sync.yml"
+}
+install_pm "$TARGET/.agents"
+case "$AGENT_TARGET" in claude|all) install_pm "$TARGET/.claude" ;; esac
+printf '  %sok%s scripts/pm, templates/pm, workflows/pm-sync.yml\n\n' "$GREEN" "$NC"
+
 # ============================================================
 # Build rules.md (in .agents/, mirrored/symlinked to other targets)
 # ============================================================

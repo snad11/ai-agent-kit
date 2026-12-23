@@ -27,7 +27,7 @@ in Windsurf.
 
 ## Commands
 
-The seven skills are installed as `md` commands in `.windsurf/workflows/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`.
+The eight skills are installed as `md` commands in `.windsurf/workflows/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`, `/x-backlog`.
 
 ## Caveat
 

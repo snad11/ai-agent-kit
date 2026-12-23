@@ -30,7 +30,7 @@ Eleven kits. Pick the one for your agent — they all install the same governanc
 kit's `/x-prompt` and `/x-implement` consume.
 
 **"Commands: no"** means that agent has no slash-command mechanism. Those kits still
-install every rule, the memory clone, the hook and the CI check — the seven skills ship
+install every rule, the memory clone, the hook and the CI check — the eight skills ship
 as documented workflows in the anchor rather than as invokable commands.
 
 ### One project, several agents
@@ -147,11 +147,18 @@ Each kit's README lists exactly what it writes: [gemini](gemini-kit/README.md) �
 
 ## What every kit installs
 
-Seven skills (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`,
-`/x-audit`), a universal rule baseline plus auto-detected stack modules (NestJS, Laravel, Django,
+Eight skills (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`,
+`/x-audit`, `/x-backlog`), a universal rule baseline plus auto-detected stack modules (NestJS, Laravel, Django,
 Next.js, React, Vue, Flutter and more), a pure-bash pre-commit hook, a matching GitHub Actions
 check gated so an unchanged code tree is not re-scanned at every promotion hop (rule W-06,
 `templates/ci/`), per-project memory files, and a plan-mode context hook.
+
+Planned work lives in dated backlog files (`specs/backlogs/`): `/x-backlog <what you want>` writes
+the stories, their execution order, tags, owners and links, then mirrors them to the project's
+PM board. Setup asks which PM the project uses (ClickUp by default; none, Linear, Jira and
+others are recorded and stay files-only until they have a sync adapter) and whether its MCP
+server connects for this project only or the whole machine. A `pm-sync` workflow moves tasks
+when their pull request opens and merges (rule W-10).
 
 Every change starts from a usage story: `/x-implement` writes how the user will use the change
 before any code, keeps the diff inside that story, and lists each API field with the client

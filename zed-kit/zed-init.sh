@@ -96,7 +96,14 @@ printf '  %sok%s workflows/x-check.yml\n' "$GREEN" "$NC"
 
 mkdir -p "$TARGET/.zed/templates"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.zed/templates/audit-prompt.md"
-printf '  %sok%s templates/audit-prompt.md\n\n' "$GREEN" "$NC"
+printf '  %sok%s templates/audit-prompt.md\n' "$GREEN" "$NC"
+
+# PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).
+mkdir -p "$SCRIPTS_DIR/pm" "$TARGET/.zed/templates/pm"
+cp "$KIT_DIR/scripts/pm/pm_sync.py" "$SCRIPTS_DIR/pm/pm_sync.py"
+for f in "$KIT_DIR/templates/pm"/*; do subst_copy "$f" "$TARGET/.zed/templates/pm/$(basename "$f")"; done
+subst_copy "$KIT_DIR/workflows/pm-sync.yml" "$TARGET/.zed/workflows/pm-sync.yml"
+printf '  %sok%s scripts/pm, templates/pm, workflows/pm-sync.yml\n\n' "$GREEN" "$NC"
 
 # ============================================================
 # Rules

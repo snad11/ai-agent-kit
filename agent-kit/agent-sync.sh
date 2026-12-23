@@ -111,7 +111,20 @@ for script in x-precommit.sh install-hooks.sh install-workflows.sh plan-mode-con
     subst_copy "$KIT_DIR/scripts/$script" "$TARGET/.agents/scripts/$script"
     chmod +x "$TARGET/.agents/scripts/$script"
 done
-printf '  %sok%s templates/audit-prompt.md + scripts\n\n' "$GREEN" "$NC"
+printf '  %sok%s templates/audit-prompt.md + scripts\n' "$GREEN" "$NC"
+
+# PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).
+# Never touches the project's own specs/pm.json or backlog files.
+sync_pm() {
+    local home="$1"
+    mkdir -p "$home/scripts/pm" "$home/templates/pm" "$home/workflows"
+    cp "$KIT_DIR/scripts/pm/pm_sync.py" "$home/scripts/pm/pm_sync.py"
+    for f in "$KIT_DIR/templates/pm"/*; do subst_copy "$f" "$home/templates/pm/$(basename "$f")"; done
+    subst_copy "$KIT_DIR/workflows/pm-sync.yml" "$home/workflows/pm-sync.yml"
+}
+sync_pm "$TARGET/.agents"
+case "$AGENT_TARGET" in claude|all) sync_pm "$TARGET/.claude" ;; esac
+printf '  %sok%s scripts/pm, templates/pm, workflows/pm-sync.yml\n\n' "$GREEN" "$NC"
 
 # -----------------------------------------------------------------------------
 # 2) Rebuild rules.md (preserve project tail below sentinel)

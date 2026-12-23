@@ -1,0 +1,129 @@
+name: pm-sync
+
+# Moves PM (ClickUp) tasks along when a pull request changes state. A task is linked to a
+# pull request by a tag on the task, pr-<repo>-<number> (e.g. pr-api-94), so no task id
+# ever goes into a branch name, commit or PR text. Add the tag with
+#   python3 -I <scripts>/pm/pm_sync.py tag-pr <story> <repo> <number>
+#
+# Which status each event moves to comes from the repo variable PM_BRANCH_STATUS (JSON).
+# Keys: "opened" (PR opened, reopened or marked ready) and the name of each base branch a
+# merge can land on. Default:
+#   {"opened": "in review", "development": "qa", "production": "done"}
+# A merge into a branch with no key changes nothing.
+#
+# The order statuses move in comes from PM_STATUS_RANK (JSON, status -> number). A task
+# never moves backwards (a done task stays done). Default:
+#   {"to do":0,"blocked":1,"in progress":1,"needs decision":1,"parked":1,"in review":2,"qa":3,"done":4,"closed":5}
+#
+# A PM outage or a missing secret logs a warning and never fails the pull request.
+# Needs: secret CLICKUP_TOKEN and variable CLICKUP_TEAM_ID.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number; tasks tagged pr-<repo>-<number> are matched
+        required: true
+      target_status:
+        description: Status to move matched tasks to
+        required: true
+        default: in review
+      dry_run:
+        description: Only list matched tasks, change nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: pm-sync-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  move-tasks:
+    name: Move PM tasks
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    steps:
+      - name: Update matching tasks
+        env:
+          CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN }}
+          TEAM_ID: ${{ vars.CLICKUP_TEAM_ID }}
+          BRANCH_STATUS: ${{ vars.PM_BRANCH_STATUS }}
+          STATUS_RANK: ${{ vars.PM_STATUS_RANK }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          PR_NUMBER_EVENT: ${{ github.event.pull_request.number }}
+          PR_NUMBER_INPUT: ${{ inputs.pr_number }}
+          STATUS_INPUT: ${{ inputs.target_status }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -uo pipefail
+
+          warn() { echo "::warning::$1"; exit 0; }
+
+          [ -n "$CLICKUP_TOKEN" ] && [ -n "$TEAM_ID" ] \
+            || warn "ClickUp secret or variable not set; skipping"
+
+          map="${BRANCH_STATUS:-}"
+          [ -n "$map" ] || map='{"opened":"in review","development":"qa","production":"done"}'
+          ranks="${STATUS_RANK:-}"
+          [ -n "$ranks" ] || ranks='{"to do":0,"blocked":1,"in progress":1,"needs decision":1,"parked":1,"in review":2,"qa":3,"done":4,"closed":5}'
+          echo "$map" | jq -e 'type == "object"' >/dev/null || warn "PM_BRANCH_STATUS is not a JSON object"
+          echo "$ranks" | jq -e 'type == "object"' >/dev/null || warn "PM_STATUS_RANK is not a JSON object"
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            pr_number="$PR_NUMBER_INPUT"; target="$STATUS_INPUT"; dry="$DRY_RUN"
+          else
+            pr_number="$PR_NUMBER_EVENT"; dry="false"
+            case "$ACTION" in
+              opened|reopened|ready_for_review) key="opened" ;;
+              closed)
+                [ "$MERGED" = "true" ] || { echo "Closed without merge; nothing to do"; exit 0; }
+                key="$BASE_REF" ;;
+              *) exit 0 ;;
+            esac
+            target=$(echo "$map" | jq -r --arg k "$key" '.[$k] // empty')
+            [ -n "$target" ] || { echo "No status for '$key' in PM_BRANCH_STATUS; nothing to do"; exit 0; }
+          fi
+
+          rank() { echo "$ranks" | jq -r --arg s "$(echo "$1" | tr '[:upper:]' '[:lower:]')" '.[$s] // 0'; }
+
+          case "$pr_number" in ''|*[!0-9]*) warn "Pull request number missing or not numeric" ;; esac
+          tag="pr-$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]')-$pr_number"
+          tasks=$(curl -sS --fail --max-time 20 -G \
+            -H "Authorization: $CLICKUP_TOKEN" \
+            --data-urlencode "tags[]=$tag" \
+            --data-urlencode "include_closed=true" \
+            --data-urlencode "subtasks=true" \
+            "https://api.clickup.com/api/v2/team/$TEAM_ID/task") || warn "ClickUp lookup failed"
+
+          count=$(echo "$tasks" | jq '.tasks | length')
+          echo "Tasks tagged $tag: $count; target status: $target"
+          [ "$count" -gt 0 ] || exit 0
+
+          echo "$tasks" | jq -r '.tasks[] | [.id, .status.status, .name] | @tsv' |
+          while IFS=$'\t' read -r id current name; do
+            if [ "$(rank "$current")" -ge "$(rank "$target")" ]; then
+              echo "keep  $id ($current) $name"
+              continue
+            fi
+            if [ "$dry" = "true" ]; then
+              echo "would $id ($current -> $target) $name"
+              continue
+            fi
+            body=$(jq -cn --arg s "$target" '{status:$s}')
+            if curl -sS --fail --max-time 20 -X PUT -o /dev/null \
+                 -H "Authorization: $CLICKUP_TOKEN" -H "Content-Type: application/json" \
+                 -d "$body" "https://api.clickup.com/api/v2/task/$id"; then
+              echo "moved $id ($current -> $target) $name"
+            else
+              echo "::warning::Could not move task $id"
+            fi
+          done

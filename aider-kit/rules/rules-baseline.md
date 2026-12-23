@@ -528,6 +528,12 @@ multi-job wiring in `templates/ci/verified_tree.md`. Four things the gate must g
 **Detect:** a finished feature, fix or cleanup whose reply has no "How to test it" section, or one without a start command, an entry point (URL, screen or endpoint), the exact on-screen labels, or an expected result per step.
 **Fix:** end the reply with a short "How to test it" (the x-implement Step 2.6.1 format): how to start it, where to go, numbered actions with exact labels and what should appear, where to check the data, and one failure case. Web gets URL + clicks, backend gets Postman or curl request blocks, mobile gets screens + taps. For a backlog story, write the same steps under the story above its QA checklist.
 
+### W-10 — Backlog files lead; the PM board mirrors them
+**Status:** ACTIVE (applies when the project has a backlog folder or `specs/pm.json`)
+**Why:** When status, order or new work changed only in the PM board, the backlog files went stale and the next session planned from the wrong state. Tags and people made up by the agent cluttered a board the team manages.
+**Detect:** a story, status or execution order changed in the PM with no matching edit in the backlog file; a status line not moved when work started, opened a PR or landed; a tag or assignee on a task that `specs/pm.json` does not list.
+**Fix:** write new work with `/x-backlog`, move the story's status line in the file, then run `/x-backlog sync`. Take tags and assignees only from `specs/pm.json`; ask the user to add missing ones in the PM and in `pm.json`. Never remove what someone set by hand in the PM.
+
 ---
 
 ## How to extend this file (after bootstrap)

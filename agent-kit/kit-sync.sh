@@ -82,6 +82,7 @@ mirrored_paths() {
              _detect_stacks.sh repair-sentinel.sh repair-sentinel.selftest.sh; do
         [ -f "$SRC/scripts/$s" ] && printf 'scripts/%s\n' "$s"
     done
+    printf 'scripts/pm/pm_sync.py\nscripts/pm/test_pm_sync.py\n'
     # clone-memory.sh folds the memory folder into the anchor, which only matters
     # for agents that do NOT auto-load a memory dir. Claude Code does, so
     # claude-kit deliberately ships without it.
