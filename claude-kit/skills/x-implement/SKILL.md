@@ -65,7 +65,7 @@ This is the planning phase. Goal: convert a messy task description into a locked
 
 Unless `--skip-prompt`, read `{{PROJECT_ROOT}}/{{RULES_PATH}}` once. It stays in context for Phase 2.
 
-`CLAUDE.md` and the memory files under `{{MEMORY_DIR_HINT}}` are already loaded into context: use them, do not read them again. Read `PROMPT_GENERATOR.md` only if the user names it.
+The project anchor (`CLAUDE.md`, `AGENTS.md` or your agent's equivalent) and the memory files under `{{MEMORY_DIR_HINT}}` (auto-loaded, or cloned into the anchor) are already in context: use them, do not read them again. Read `PROMPT_GENERATOR.md` only if the user names it.
 
 If you skip this step (because `--skip-prompt`), say so explicitly: "⚠ Skipping Phase 0 — no scope-lock will be enforced." Then go straight to Phase 1.
 
