@@ -7,7 +7,7 @@ allowed-tools: [Read, Edit, Write, Glob, Grep, Bash]
 
 # /x-implement — The {{PROJECT_NAME}} canonical work command
 
-<!-- kit: agent-kit v1.2 · PROMPT_GENERATOR v3.0 -->
+<!-- kit: agent-kit v1.3 · PROMPT_GENERATOR v3.0 -->
 
 You are doing work in the {{PROJECT_NAME}} project. This is the **single canonical entry point** for any non-trivial coding task. It runs in **3 phases**:
 
@@ -59,21 +59,19 @@ Parse `$ARGUMENTS` for:
 
 This is the planning phase. Goal: convert a messy task description into a locked scope contract that Phase 1 must stay inside.
 
+**Small-change path (automatic, W-07).** If the change touches at most 2 files and no API, request shape or schema: skip Steps 0.3 to 0.6 and the contract table; write the one-line usage story (`Given / When / Then`), read only the touched files and their direct callers, implement, run Phase 2 on those files only, and report in 3 to 5 lines that still end with How to test it (1 to 3 steps, see Step 2.6.1). Anything larger, or any API or schema change, takes the full Phase 0.
+
 ### Step 0.1 — Read the foundation files
 
-Read in this order (unless `--skip-prompt`):
+Unless `--skip-prompt`, read `{{PROJECT_ROOT}}/{{RULES_PATH}}` once. It stays in context for Phase 2.
 
-1. `PROMPT_GENERATOR.md` — the prompt-generator framework, if it is available in this environment. It is an optional external reference: when absent, apply the Phase 0 discipline described below directly.
-2. `{{PROJECT_ROOT}}/CLAUDE.md` — project anchor
-3. `{{PROJECT_ROOT}}/{{RULES_PATH}}` — full rules file
-4. The project's memory files, under `{{MEMORY_DIR_HINT}}` (already loaded into your context — re-reference consciously):
-   - `project_scope.md`
-   - `project_features.md`
-   - `project_audits.md`
-   - `project_vendors.md`
-   - `feedback_seniority_and_workflow.md`
+The project anchor (`CLAUDE.md`, `AGENTS.md` or your agent's equivalent) and the memory files under `{{MEMORY_DIR_HINT}}` (auto-loaded, or cloned into the anchor) are already in context: use them, do not read them again. Read `PROMPT_GENERATOR.md` only if the user names it.
 
 If you skip this step (because `--skip-prompt`), say so explicitly: "⚠ Skipping Phase 0 — no scope-lock will be enforced." Then go straight to Phase 1.
+
+### Step 0.1.1 — Backlog story
+
+If the task is a story in the backlog folder (`specs/pm.json` `backlog_dir`, default `specs/backlogs/`; an id like `E12-S3` or a story title), read that story block in full (status line, usage story, Depends on, Touches, Tags, Links, Prompt, Tests, QA checklist) and the backlog's "Facts" and "Rules every story carries" sections; they are the starting scope contract. If `specs/pm.json` exists, run `/x-backlog sync` (dry run) first to see whether the PM moved the story. When Phase 1 starts, set its status line to `- [~] **In progress**` and run `/x-backlog sync` with apply.
 
 ### Step 0.2 — Parse the task
 
@@ -164,6 +162,17 @@ Format:
 ### Task summary
 <one paragraph: what the user asked for, in clear language>
 
+### Usage story (W-07)
+As a <role>, I want <goal>, so that <benefit>.
+- Given <state> / When <the user does X on screen Y> / Then <they see Z>
+- Given <error state> / When <...> / Then <the message or fallback they see>
+<Size to the change: a one-line fix keeps one Given/When/Then line. Every field, endpoint, column and screen in Phase 1 must trace back to a line here.>
+
+### Contract table (Q-20, D-07) — only when an API, request or schema is touched
+| Field | Direction | Type | Consumer (client file) | Column (existing or new + why no existing one fits) |
+|---|---|---|---|---|
+| <name> | request / response | <type> | <e.g. lib/models/order.dart fromJson> | <existing `latitude` / new: ...> |
+
 ### Parsed input
 - 📋 **Instructions**:
   - [Item 1]
@@ -183,18 +192,6 @@ Format:
 |---|---|
 | `<id>` <title> | <one-line reason> |
 
-### PG principles applied (from PROMPT_GENERATOR.md + senior baseline)
-ALWAYS list these explicitly, so the user can see the skill is enforcing them:
-- Senior architect / full-stack / UI-UX / DBA / security baseline (Google/Apple-level judgment)
-- SOLID + DRY, no over-engineering, no premature abstraction
-- Reuse before create (Q-11) — grep codebase first; new helpers go in shared locations
-- No over-comments (Q-12) — explain WHY not WHAT
-- ISO 27001 + OWASP Top 10 awareness
-- Env-gated user-friendly errors (S-13) — no raw server / SQL / stack / third-party errors in production UI
-- Tests run with `--env=testing` / `APP_ENV=testing` / `.env.testing` (Q-10)
-- Performance / Web Vitals designed in for any frontend change (PERF rules) — LCP element paints immediately, loading states are FCP-contentful, no heavy/disabled deps in the shared bundle, verify the production bundle before deploy. Do it right while implementing, not as a post-hoc fix.
-- Read context (CLAUDE.md + rules + memory + audit) before writing code (W-01)
-
 ### Audit / spec references
 - Audit: [<file>](<audit-md-link>) — <one-line>
 - Spec: [<file>](<spec-md-link>) — <one-line>
@@ -213,6 +210,7 @@ ALWAYS list these explicitly, so the user can see the skill is enforcing them:
 - [Adjacent files left alone]
 
 ### Acceptance criteria
+- [ ] Every usage-story scenario is shown working (test output, command result or screenshot), not asserted
 - [ ] [Specific testable criterion 1]
 - [ ] [Specific testable criterion 2]
 - [ ] Matching test file(s) exist for each new unit of behavior (W-02 + M-FL-12) — OR `--no-tests` was explicitly passed and justified
@@ -384,22 +382,28 @@ Same as the original `/x-implement` Phase 2. Audit YOUR OWN work against every r
 
 `git status --porcelain` in each affected repo. Filter to scannable code files (exclude lockfiles, generated files, binaries).
 
-### Step 2.2 — Read the rules fresh
+### Step 2.2 — Rules
 
-Read `{{RULES_PATH}}` again. The user may have added rules between Phase 0 and Phase 2.
+Use the rules read in Step 0.1. Re-read `{{RULES_PATH}}` only if `git status` shows it changed during the run.
 
-### Step 2.3 — Audit each file against EVERY rule
+### Step 2.3 — Audit the diff
 
-For each modified file:
-1. Read in full
-2. For each rule: apply the Detect pattern, record violations with file:line + rule ID + snippet + fix text
-3. Don't shortcut. Don't stop after one violation per file.
+Audit `git diff` of the file set, not whole files. Read a whole file only when a hunk's context is not enough to judge it.
+
+Check the rules in the contract's "Rules that will apply" table, plus the always-on checks below. Record each violation with file:line, rule ID, snippet and fix. Don't stop after one violation per file.
 
 **Performance (PERF rules) is mandatory when the change touches frontend.** For any modified page / route / component / image / font / provider / dependency / loading state, walk the PERF rules: LCP element not hidden by `opacity:0`, loading states FCP-contentful, above-fold image prioritized, no heavy/disabled-feature dep added to the shared/root bundle, loading-state streaming on client-gated routes. **If the change added a dependency, a top-level/provider import, or a heavy component, run the production build (PERF-09) and confirm no heavy dep leaked into the guest/shared first-load bundle and per-route bundle size didn't regress — this is the gate before any deploy.** This is a safety net; the real fix is to design these in during Phase 1, not patch them here. Auto-fix PERF violations you introduced; report structural ones as follow-ups.
 
-**Q-12 is mandatory on every file you wrote or edited.** For each new/modified non-trivial or exported function, method, or class, verify it has a concise doc comment (purpose + `@param`/`@returns` in the language's convention) and that line-level comments stay minimal (WHY, not WHAT). Never run only the Q-13 character scan and call the self-check done — Q-12 is a semantic check with no regex, so it must be walked deliberately, every time.
+**Q-12** was handled in Step 1.7. Re-check only that each new non-trivial exported function or class has one concise doc comment, and that no symbol is documented twice.
 
 **Q-17 and Q-18 are mandatory on every change.** Grep the diff for tracking ids (`git diff | grep -nE '^\+.*(E[0-9]{1,2}-S[0-9]{1,2}|[Aa]udit #?[A-Z]*[0-9]+|\((B-LV|M-FL|[A-Z])-[0-9]{2}\))'`) and rewrite any hit as the behaviour or threat it stands for; a backlog prompt naming its story is not a reason to repeat the id in code. Any commit message you draft uses a Conventional Commits subject with no story id.
+
+**W-07, Q-19, Q-20 and D-07 are mandatory on every change.** Walk the diff hunk by hunk against the usage story:
+1. Every hunk serves a scenario. A refactor, removal, rename or new class/tool that no scenario needs is reverted (Q-19), and the gap you meant to fix goes in the report instead.
+2. Every new migration column has its "no existing column holds this" line in the contract table, with no backfill or legacy shim for code that has not shipped (D-07).
+3. Every new request field and response key has a consumer in the contract table, and the client change is in the same story (Q-20). Remove any key whose consumer is blank.
+4. Mobile: every form field you added or touched passes M-FL-15 / M-RN-10 (tap outside closes the keyboard, Next/Done chain, submit button reachable).
+5. Nothing that worked is broken (Q-19): every removed or renamed field, endpoint, column or export was grepped across all repos of the workspace with no remaining consumer, and the existing typecheck/lint plus the tests nearest the change pass.
 
 **Q-13 is mandatory on every file you wrote or edited.** Run this Python one-liner over the modified set as part of Step 2.3 (BSD `grep` on macOS can't do Unicode classes):
 
@@ -420,8 +424,6 @@ print(f"Q-13 hits: {hits}")
 Then grep the same files for `&mdash;`, `&ndash;`, `&hellip;` (these render literally when they live in JS string literals). Also walk the AI-tell vocabulary list in `{{RULES_PATH}}` (uniquely sensitive, critically, leverage, robust, tapestry, …) against every file you wrote or edited.
 
 False positive watch: ignore matches in comments/markdown/test fixtures unless the rule explicitly applies.
-
-**Q-12 over-commenting is mandatory on every file you wrote or edited — scan it on EVERY run, same status as Q-13.** Read your own added/changed comments and confirm: (1) no symbol is documented twice (per-field JSDoc on an interface/props AND a duplicate `@param` block on its function — pick one); (2) no `/** */` or `//` on self-explanatory fields/props/enum members whose name already says it; (3) no per-line comments paraphrasing the next line / a comment on nearly every line; (4) no essay docblocks where 1–2 lines suffice; (5) non-trivial exported functions/classes still have ONE concise doc comment. Auto-fix over-commenting (collapse to one concise doc + WHY-only inline notes) the same way you auto-fix Q-13. Bias check: when you add a comment, ask "does the code already say this?" — if yes, delete it.
 
 ### Step 2.4 — Fix violations
 
@@ -474,11 +476,39 @@ Output:
 - [x] <criterion from contract>
 - [ ] <criterion from contract — not met because Y>
 
-### Next steps
-- [ ] Review the auto-fixes: `git diff <repo>/<file>`
-- [ ] Run the smoke test command
-- [ ] Commit when ready
+### How to test it
+Run: `<start command>` · Log in as <user state>
+1. Open <URL / screen / endpoint>
+2. Click "<exact label>" → you should see <result>
+3. ...
+Check: <where to confirm the data, e.g. network tab POST /api/x has field y>
+Failure case: <action> → "<exact message>"
 ```
+
+How to test it is always the LAST section of the reply, so the user can act on it the moment they finish reading.
+
+### Step 2.6.1 — Write the test walkthrough
+
+Rule W-09. The user tests every change by hand right after the run. Write the steps so they can do it without asking where to go or what to click.
+
+- **Short and plain**: under 15 lines. No "verify the feature works": each step names an exact place and an exact action.
+- **Run**: the command that starts what changed (e.g. `cd <repo> && yarn dev`, `php artisan serve`, `flutter run`), plus the login or account state the test needs (e.g. "a verified user").
+- **Entry point**: the full local URL (`http://localhost:3000/wallet`), the mobile screen path (Home → Wallet), or the endpoint (`POST /api/v1/...`).
+- **Steps**: numbered. One action per step with the exact on-screen label in quotes, then `→` what should appear. Read the labels from the code you changed; never guess them.
+- **Check**: where to confirm the data landed (DevTools network request and its body, an API GET, the list that should now show the row).
+- **Failure case**: one way to trigger the main error path and the exact message the user should see.
+
+By stack:
+
+| Stack | Steps look like |
+|---|---|
+| Web (Next.js, Nuxt, React, Vue) | URL + clicks + one DevTools network check |
+| Backend / API (Laravel, NestJS, Django, FastAPI) | Request blocks ready for Postman or curl: method, path, headers that matter, body, expected status and the key response fields. Include the error request too |
+| Mobile (Flutter, React Native) | Device or emulator, screen path, taps, and platform differences only when they matter |
+
+- Several changes in one run → one short block per change, most important first.
+- Something can't be tested by hand yet (blocked API, UI-only screen) → say so in one line instead of inventing steps.
+- **Backlog stories**: when the work is a story in `specs/backlogs/`, also write the same steps under that story, above its `**QA checklist**`, headed `**How to test**`. Replace an older block if one is there. Then set its status line to `- [x] **Done** (YYYY-MM-DD, committed <sha> on <branch>)` and, if `specs/pm.json` exists, run `/x-backlog sync` with apply so the PM matches. When a pull request opens for the story, run `/x-backlog pr <story> <repo> <number>` so the `pm-sync` workflow moves the task.
 
 ### Step 2.7 — Required outcomes (verify before you hand back)
 
@@ -495,24 +525,9 @@ Every item is observable. The run isn't finished until each is true, or the repo
 - [ ] Q-12 scan ran: no new inline comment paraphrases the line beneath it
 - [ ] Q-13 scan ran: the report carries the hit count, and it is 0
 - [ ] Frontend changes name the LCP element and confirm it paints without an entrance animation
+- [ ] The reply ends with How to test it: a start command, an entry point (URL / screen / endpoint), numbered actions using the exact on-screen labels, an expected result for each, and one failure case
+- [ ] For a backlog story, the same steps are written under the story above its QA checklist
 - [ ] Nothing outside the scope contract was modified
-
-### Step 2.8 — Troubleshooting: symptom to root cause
-
-When a run goes wrong, find the symptom here rather than re-deriving the cause.
-
-| Symptom | Root cause | Fix |
-|---|---|---|
-| Phase 2 flagged a new inline block comment | Step 1.7 was skipped | Run Step 1.7 on the diff before Phase 2, not after. Treat it as a process bug |
-| The diff touched files nobody agreed to | Step 1.4 was not honored | Revert the out-of-scope edits, then re-negotiate. Silent widening is the #1 failure mode |
-| A question was asked that `Grep` could answer | Step 0.4 was scored before detection ran | Score axes only after Step 0.3's searches |
-| 4+ questions were asked | The task was too vague, but got a questionnaire | Stop and say the task needs detail. Name what is missing |
-| Tests were written but never run | The W-05 preflight failed and the run was skipped quietly | Put the preflight failure at the TOP of the report, with the env file and database it would have loaded |
-| A test run wiped development data | The suite loaded the default env, pointing at the dev database | Never run without naming the env file and database first. `--env=testing` is not optional |
-| Project rules vanished after a kit sync | `rules.md` had no sentinel, so the sync rebuilt it from the kit | Run `repair-sentinel.sh <project>` before syncing. Keep the in-project `.bak-<ts>` |
-| The plan-mode hook didn't fire | The hook isn't registered for this target in the agent's settings | Re-run `install-plan-hook.sh <project> <target>` |
-| The report says done, but the feature doesn't work | Completion was inferred from edits, not verified | Run it. Report actual output, failures included |
-| A user saw raw SQL or a stack trace | A new error path shipped without env gating (S-13) | Gate the detail on the environment; plain message in production |
 
 ---
 
@@ -527,19 +542,6 @@ When a run goes wrong, find the symptom here rather than re-deriving the cause.
 - **Don't auto-fix structural changes**. If a rule fix needs a DB migration, a new file, or a new package, REPORT it.
 - **Use markdown links** for every file:line reference: `[file:line](abs-path#Ln)`.
 - **Don't read files you don't need**. Phase 0 reads the foundation files; Phase 1 reads only the in-scope files.
-
-## Why this skill exists
-
-The user asked for ONE command that:
-1. Asks the right questions before implementing (no scope creep, no ambiguity)
-2. Cross-references all the project context (rules, audit, spec, memory)
-3. Executes the work scoped tightly
-4. Self-checks the work against the rules
-5. Reports clearly
-
-This is that command. It's the canonical entry point for any non-trivial work in {{PROJECT_NAME}}.
-
-`/x-prompt <task>` is a thin alias that calls this with `--plan-only`. Same skill, different default flag.
 
 ## Argument
 

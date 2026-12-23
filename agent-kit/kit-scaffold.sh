@@ -238,9 +238,9 @@ SUBST
     # README.md and BOOTSTRAP.md are generated once and then hand-editable:
     # regenerating never clobbers prose someone has since written.
     if [ ! -f "$ROOT/$kit/README.md" ] || [ "$CHECK" -eq 1 ]; then
-        local cmdline="This agent has no slash-command format. The seven skills ship as documented workflows inside \`$anchor\`, not as invokable commands."
+        local cmdline="This agent has no slash-command format. The eight skills ship as documented workflows inside \`$anchor\`, not as invokable commands."
         if [ "$cmdfmt" != "none" ]; then
-            cmdline="The seven skills are installed as \`$cmdfmt\` commands in \`$cmddir/\`: \`/x-implement\`, \`/x-check\`, \`/x-rules\`, \`/x-prompt\`, \`/x-check-file\`, \`/x-add-rule\`, \`/x-audit\`."
+            cmdline="The eight skills are installed as \`$cmdfmt\` commands in \`$cmddir/\`: \`/x-implement\`, \`/x-check\`, \`/x-rules\`, \`/x-prompt\`, \`/x-check-file\`, \`/x-add-rule\`, \`/x-audit\`, \`/x-backlog\`."
         fi
         cat > "$outdir/README.md" <<README
 # ${label} kit

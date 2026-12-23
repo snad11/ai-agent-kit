@@ -27,7 +27,7 @@ in GitHub Copilot.
 
 ## Commands
 
-The seven skills are installed as `instructions` commands in `.github/instructions/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`.
+The eight skills are installed as `instructions` commands in `.github/instructions/`: `/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`, `/x-backlog`.
 
 ## Caveat
 

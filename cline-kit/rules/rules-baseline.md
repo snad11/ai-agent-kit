@@ -4,7 +4,7 @@
 
 After bootstrap, you (and the dev team) can edit this file freely to add project-specific rules. The skills (`/x-rules`, `/x-check`, `/x-implement`) read whatever is in `<project>/.claude/rules.md` — they don't care which rules came from the baseline vs the stack modules vs your additions.
 
-**Kit version:** agent-kit v1.2 (mirrored to claude-kit v1.3) · **Last updated:** 2026-09-29
+**Kit version:** agent-kit v1.3 (mirrored to claude-kit v1.3) · **Last updated:** 2026-10-08
 
 Version numbers for the kit, the skills, and `PROMPT_GENERATOR.md` are pinned in one place: the kit repo's root `README.md`. Do not read a version from anywhere else.
 
@@ -205,6 +205,12 @@ Version numbers for the kit, the skills, and `PROMPT_GENERATOR.md` are pinned in
 **Detect:** admin / privileged endpoints that mutate state without writing to an `audit_logs` table.
 **Fix:** middleware that auto-logs `{ admin_id, action, target_type, target_id, ip, user_agent, timestamp, before_state?, after_state? }` for every privileged write. Don't roll your own — use a library if one exists for your framework.
 
+### D-07 — Reuse the schema; one fact, one column
+**Status:** ACTIVE (BLOCKING; semantic, enforced by `/x-implement` and code review)
+**Why:** A feature added `origin_latitude` / `origin_longitude` while `latitude` / `longitude` already held the origin, then a backfill and a legacy shim to keep them in step. Parallel columns drift and every client must guess which one is real.
+**Detect:** a new column overlapping an existing one (same fact, a copy of a related row's value, or derivable); a backfill or legacy remapping for code that has not shipped; eager-loading a relation whose fields are already on the row.
+**Fix:** before adding a column, write one line: "no existing column holds X because ...". If one does, use it. Code that has not shipped changes in place: no backfill, shim or dual-write. Load a relation only when the response uses its fields.
+
 ---
 
 ## 4. Code quality rules
@@ -369,6 +375,18 @@ for f in sys.argv[1:]:
 **Fix:** state the behaviour or the threat in plain words: `(audit #9)` becomes "never a submitted merchant id, so one merchant can't redirect another's payout"; `(S-13)` becomes "so no system error text reaches the user". Drop a comment that says nothing once the id is gone. A spec *file* path is fine; its section tags are not. Traceability stays in the backlog and the audit files. Rule ids belong in reports and reviews, never in the code.
 **Enforced by:** `x-precommit.sh` blocks `E<n>-S<n>` and warns on audit finding numbers (pre-commit and CI); rule ids, spec tags and names are checked by `/x-implement` Phase 2 and `/x-check`.
 
+### Q-19 — Stay inside the story; don't break what works
+**Status:** ACTIVE (BLOCKING; semantic, enforced by `/x-implement` and code review)
+**Why:** A delivery PR also rewrote auth context, added a policy, changed stock logic, removed a working header and added a docs generator. None was asked for; all of it was reverted in review.
+**Detect:** diff hunks no usage scenario (W-07) needs: neighbouring refactors, removed or renamed behaviour, new tooling, classes, config knobs or docs the project keeps elsewhere.
+**Fix:** change only what the scenarios need; leave working code alone even if you'd write it differently. Report problems outside the story instead of fixing them. Before removing or renaming a field, endpoint, column or export, grep its consumers in every repo of the workspace. Run the existing typecheck/lint and the tests nearest the change; if something that worked now breaks, revert your change rather than patch around it.
+
+### Q-20 — Every API field has a named consumer
+**Status:** ACTIVE (BLOCKING; semantic, enforced by `/x-implement` and code review)
+**Why:** The backend returned and accepted fields the app never read or sent; each was questioned in review and removed. Unused fields still cost queries, payload and review time, and freeze the contract.
+**Detect:** a response key or request field that no client file reads or sends; a backend contract change with no matching client change; a compat layer for an endpoint that never shipped.
+**Fix:** before coding, list each field with the client file that uses it (contract table). No consumer, no field. Backend and client change in the same story. Unreleased endpoints change in place; released ones get an additive change plus a deprecation date.
+
 ---
 
 ## 5. Workflow rules
@@ -489,6 +507,32 @@ multi-job wiring in `templates/ci/verified_tree.md`. Four things the gate must g
   5. **One marker per check set.** The marker asserts which checks a tree passed, so two gated
      workflows that run different checks need different marker names (`VERIFY_SALT`). Sharing one
      lets the first to finish excuse the rest: a rule scanner passing would skip the test suite.
+
+### W-07 — Usage story first; effort sized to the change
+**Status:** ACTIVE (BLOCKING; semantic, enforced by `/x-implement` Phase 0)
+**Why:** Over-built changes start from the code, not from the person using the app. Writing the user's path first shows which fields, columns and screens are needed and surfaces UX traps early. Sizing the process keeps small fixes cheap.
+**Detect:** no story in the plan; scenarios written as code steps; diff items no scenario mentions; a full plan, contract table or long report for a two-line fix.
+**Fix:** before editing, write `As a <role>, I want <goal>, so that <benefit>` and 1 to 3 `Given / When <user does X on screen Y> / Then <they see Z>` lines, including the error case. Ask if a scenario is ambiguous or needs something missing.
+  - **Small change** (up to 2 files, no API or schema change): one Given/When/Then line, read only the touched files and their direct callers, report in 3 to 5 lines.
+  - **Feature, API or schema change**: full story plus the contract table (Q-20, D-07).
+
+### W-08 — Turn reviewer pushback into a rule
+**Status:** ACTIVE (advisory)
+**Why:** The same review comments ("not needed", "remove this") recurred across PRs because each was fixed and forgotten.
+**Detect:** a review comment rejecting a pattern rather than a line, especially one seen before.
+**Fix:** fix the code, then ask whether it should become a rule; if yes, add it with `/x-add-rule` and note it in the project memory feedback file.
+
+### W-09 — End every change with a test walkthrough
+**Status:** ACTIVE
+**Why:** Reports ended with "test it on the dev API" or "run the smoke test", so the user had to work out which page to open and what to click before they could check anything, and couldn't point at the step that failed.
+**Detect:** a finished feature, fix or cleanup whose reply has no "How to test it" section, or one without a start command, an entry point (URL, screen or endpoint), the exact on-screen labels, or an expected result per step.
+**Fix:** end the reply with a short "How to test it" (the x-implement Step 2.6.1 format): how to start it, where to go, numbered actions with exact labels and what should appear, where to check the data, and one failure case. Web gets URL + clicks, backend gets Postman or curl request blocks, mobile gets screens + taps. For a backlog story, write the same steps under the story above its QA checklist.
+
+### W-10 — Backlog files lead; the PM board mirrors them
+**Status:** ACTIVE (applies when the project has a backlog folder or `specs/pm.json`)
+**Why:** When status, order or new work changed only in the PM board, the backlog files went stale and the next session planned from the wrong state. Tags and people made up by the agent cluttered a board the team manages.
+**Detect:** a story, status or execution order changed in the PM with no matching edit in the backlog file; a status line not moved when work started, opened a PR or landed; a tag or assignee on a task that `specs/pm.json` does not list.
+**Fix:** write new work with `/x-backlog`, move the story's status line in the file, then run `/x-backlog sync`. Take tags and assignees only from `specs/pm.json`; ask the user to add missing ones in the PM and in `pm.json`. Never remove what someone set by hand in the PM.
 
 ---
 

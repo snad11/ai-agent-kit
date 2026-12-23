@@ -14,7 +14,7 @@ The key insight (proven on the `provx` project): the kit's *content* — rules, 
 
 | Asset | Universal home | Also mirrored to (per target) |
 |---|---|---|
-| **7 skills** (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`) | `.agents/skills/` | `.claude/skills/` (copy), `.zcode/skills/` (symlink) |
+| **8 skills** (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`, `/x-audit`, `/x-backlog`) | `.agents/skills/` | `.claude/skills/` (copy), `.zcode/skills/` (symlink) |
 | **Rules** (universal baseline + stack modules) | `.agents/rules.md` | `.claude/rules.md` (copy) |
 | **Scripts** (precommit, installers, plan-hook) | `.agents/scripts/` | `.claude/scripts/`, `.zcode/scripts/` |
 | **Anchor file** | `AGENTS.md` | `CLAUDE.md` (claude/all) |
@@ -82,7 +82,7 @@ scripts/install-plan-hook.sh <path> <target># (re)register the plan-mode hook fo
 agent-kit/
 ├── README.md  BOOTSTRAP.md  agent-init.sh  agent-sync.sh
 ├── rules/        # baseline + stack modules (copied from claude-kit)
-├── skills/       # 7 skills (copied from claude-kit)
+├── skills/       # 8 skills (copied from claude-kit)
 ├── scripts/      # _subst.sh, x-precommit.sh, install-{hooks,workflows,plan-hook}.sh,
 │                  # plan-mode-context.sh + plan-mode-context.zcode.sh, clone-memory.sh
 ├── templates/    # AGENTS.md.template (new), CLAUDE.md.template, audit-prompt.md, ci/, ...

@@ -1,0 +1,36 @@
+{
+  "pm": "clickup",
+  "backlog_dir": "specs/backlogs",
+  "map_file": "specs/pm-map.json",
+  "mcp_scope": "project",
+  "clickup": {
+    "team": "<workspace id>",
+    "space": "<space id>",
+    "default_list": "<list id>",
+    "token_keychain_service": "clickup-<project>"
+  },
+  "statuses": [
+    {"box": "p", "label": "Parked", "pm": "parked", "rank": 0},
+    {"box": "!", "label": "Needs decision", "pm": "needs decision", "rank": 1},
+    {"box": " ", "label": "Not done", "pm": "to do", "rank": 2, "aliases": ["blocked"]},
+    {"box": "~", "label": "In progress", "pm": "in progress", "rank": 3},
+    {"box": "r", "label": "In review", "pm": "in review", "rank": 4},
+    {"box": "q", "label": "QA", "pm": "qa", "rank": 5},
+    {"box": "x", "label": "Done", "pm": "done", "rank": 6},
+    {"box": "-", "label": "Cancelled", "pm": "closed", "rank": 7, "wins": true}
+  ],
+  "tags": {
+    "areas": ["frontend", "backend", "mobile", "ci-cd"],
+    "types": ["feature", "bug", "upgrade", "chore"],
+    "repos": []
+  },
+  "assignees": {
+    "frontend": "",
+    "backend": ""
+  },
+  "sync": {"tags": true, "assignees": true, "dependencies": true, "links": true},
+  "git": {
+    "pr_tag": "pr-<repo>-<n>",
+    "branch_status": {"opened": "in review", "development": "qa", "production": "done"}
+  }
+}

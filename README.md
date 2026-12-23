@@ -30,7 +30,7 @@ Eleven kits. Pick the one for your agent — they all install the same governanc
 kit's `/x-prompt` and `/x-implement` consume.
 
 **"Commands: no"** means that agent has no slash-command mechanism. Those kits still
-install every rule, the memory clone, the hook and the CI check — the seven skills ship
+install every rule, the memory clone, the hook and the CI check — the eight skills ship
 as documented workflows in the anchor rather than as invokable commands.
 
 ### One project, several agents
@@ -147,11 +147,24 @@ Each kit's README lists exactly what it writes: [gemini](gemini-kit/README.md) �
 
 ## What every kit installs
 
-Seven skills (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`,
-`/x-audit`), a universal rule baseline plus auto-detected stack modules (NestJS, Laravel, Django,
+Eight skills (`/x-implement`, `/x-check`, `/x-rules`, `/x-prompt`, `/x-check-file`, `/x-add-rule`,
+`/x-audit`, `/x-backlog`), a universal rule baseline plus auto-detected stack modules (NestJS, Laravel, Django,
 Next.js, React, Vue, Flutter and more), a pure-bash pre-commit hook, a matching GitHub Actions
 check gated so an unchanged code tree is not re-scanned at every promotion hop (rule W-06,
 `templates/ci/`), per-project memory files, and a plan-mode context hook.
+
+Planned work lives in dated backlog files (`specs/backlogs/`): `/x-backlog <what you want>` writes
+the stories, their execution order, tags, owners and links, then mirrors them to the project's
+PM board. Setup asks which PM the project uses (ClickUp by default; none, Linear, Jira and
+others are recorded and stay files-only until they have a sync adapter) and whether its MCP
+server connects for this project only or the whole machine. A `pm-sync` workflow moves tasks
+when their pull request opens and merges (rule W-10).
+
+Every change starts from a usage story: `/x-implement` writes how the user will use the change
+before any code, keeps the diff inside that story, and lists each API field with the client
+that reads it, reusing existing columns (rules W-07, Q-19, Q-20, D-07). Laravel and Flutter
+projects also get explicit API Resources (B-LV-12) and forms that never trap the keyboard
+(M-FL-15).
 
 Two things vary by agent: whether the skills become invokable commands (see the table above),
 and whether the plan-mode hook is auto-registered — only Claude Code and ZCode expose a
@@ -170,6 +183,17 @@ bash agent-kit/kit-scaffold.sh --check  # CI gate: fails if a generated file was
 bash agent-kit/kit-sync.sh --check      # CI gate: fails on drift or orphaned files
 ```
 
+To push kit updates into your projects, list them in `agent-kit/projects.list` (format in
+[`projects.list.example`](agent-kit/projects.list.example); the file stays out of git) and run:
+
+```bash
+bash agent-kit/sync-all.sh --dry-run    # preview: sentinel check + missing CLAUDE.md/AGENTS.md lines
+bash agent-kit/sync-all.sh              # run claude-sync.sh / agent-sync.sh for each project
+```
+
+A project whose `rules.md` has no sentinel is skipped until `scripts/repair-sentinel.sh` fixes it.
+The syncs never edit `CLAUDE.md` / `AGENTS.md`, so paste the missing lines the report prints.
+
 To add an agent: add a row to [`agent-kit/kits.manifest`](agent-kit/kits.manifest), run
 both scripts, and write the kit's README/BOOTSTRAP prose. No new sync wiring is needed.
 
@@ -180,7 +204,7 @@ else. Do not read a version from any other file.
 
 | Component | Version |
 |---|---|
-| `agent-kit` | 1.2 |
+| `agent-kit` | 1.3 |
 | `claude-kit` | 1.3 |
 | `gemini-kit`, `copilot-kit`, `cursor-kit`, `windsurf-kit`, `cline-kit`, `codex-kit`, `amp-kit`, `zed-kit`, `aider-kit` | 1.1 |
 | `PROMPT_GENERATOR.md` | 3.0 |

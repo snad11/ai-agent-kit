@@ -114,3 +114,13 @@ Run via `flutter test --dart-define=ENV=testing test/features/<feature>/<name>_t
   - Typography → `Theme.of(context).textTheme.X`; extend `ThemeData` if a variant is missing
   - Spacing → `AppSpacing.xs / sm / md / lg / xl` constants
   - **Allowed location for literals:** the theme/tokens files themselves (`lib/core/theme/**`). Those define tokens; everything else consumes them.
+
+### M-FL-15 — Forms never trap the keyboard
+**Status:** ACTIVE (semantic, enforced by `/x-implement` and code review)
+**Why:** On iOS a tap outside a field doesn't close the keyboard and number/phone pads have no Done key, so users can't reach Save and lose what they typed by navigating away.
+**Detect:** a field with no `onTapOutside` (or shared dismiss wrapper); input scroll views without `keyboardDismissBehavior`; multi-field forms without a `textInputAction` chain; a submit button the keyboard can cover; controllers or focus nodes created in `build` or never disposed.
+**Fix:**
+  - One shared dismiss pattern per app: `onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus()` and `keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag`.
+  - `textInputAction: TextInputAction.next` + `onFieldSubmitted: (_) => FocusScope.of(context).nextFocus()`; the last field uses `done` and submits.
+  - Keep the CTA reachable: `SingleChildScrollView`, `resizeToAvoidBottomInset` on, bottom padding `MediaQuery.viewInsetsOf(context).bottom` for bottom-bar buttons.
+  - Controllers and focus nodes live in `State` and are disposed.

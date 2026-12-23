@@ -74,7 +74,15 @@ printf "\n"
 printf "${BOLD}Syncing templates...${NC}\n"
 mkdir -p "$TARGET/.claude/templates"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.claude/templates/audit-prompt.md"
-printf "  ${GREEN}✓${NC} templates/audit-prompt.md\n\n"
+printf "  ${GREEN}✓${NC} templates/audit-prompt.md\n"
+
+# PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).
+# Never touches the project's own specs/pm.json or backlog files.
+mkdir -p "$TARGET/.claude/scripts/pm" "$TARGET/.claude/templates/pm" "$TARGET/.claude/workflows"
+cp "$KIT_DIR/scripts/pm/pm_sync.py" "$TARGET/.claude/scripts/pm/pm_sync.py"
+for f in "$KIT_DIR/templates/pm"/*; do subst_copy "$f" "$TARGET/.claude/templates/pm/$(basename "$f")"; done
+subst_copy "$KIT_DIR/workflows/pm-sync.yml" "$TARGET/.claude/workflows/pm-sync.yml"
+printf "  ${GREEN}✓${NC} scripts/pm, templates/pm, workflows/pm-sync.yml\n\n"
 
 # -----------------------------------------------------------------------------
 # 2) Rebuild rules.md
