@@ -50,6 +50,8 @@ python3 -I <scripts>/pm/pm_sync.py tag-pr E1-S1 <repo> <pr number>   # link a st
 - **Depends on** becomes a "waiting on" dependency in the PM; **Links** becomes a task link.
 - When a pull request opens or merges, the `pm-sync` workflow moves tasks tagged `pr-<repo>-<n>` (map in the `PM_BRANCH_STATUS` repo variable).
 - Run the sync at the start of a session and after every status change.
+- Backlogs in another shape (one `specs/BACKLOG.md`, sprint files, `#### E1-S2 - Title` headings, other ids) sync too: list them in `pm.json` `backlog_files` and set `story_id`. `/x-backlog adopt` works these out and matches the cards that already exist.
+- Stories already Done or Cancelled get no new card (`sync.create_done` turns that on). A story with no **Assignee:** line goes to the `pm.json` `assignees` entry for its tags or for the folders in its **Touches:** line (`"*"` for every story), so each person is assigned only their own part.
 
 ## Closing a backlog
 

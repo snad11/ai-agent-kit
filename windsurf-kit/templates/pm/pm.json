@@ -1,6 +1,8 @@
 {
   "pm": "clickup",
   "backlog_dir": "specs/backlogs",
+  "backlog_files": ["specs/backlogs/20*.md"],
+  "story_id": "E\\d+-S\\d+",
   "map_file": "specs/pm-map.json",
   "mcp_scope": "project",
   "clickup": {
@@ -28,7 +30,7 @@
     "frontend": "",
     "backend": ""
   },
-  "sync": {"tags": true, "assignees": true, "dependencies": true, "links": true, "description": true},
+  "sync": {"tags": true, "assignees": true, "dependencies": true, "links": true, "description": true, "create_done": false},
   "git": {
     "pr_tag": "pr-<repo>-<n>",
     "branch_status": {"opened": "in review", "development": "qa", "production": "done"}

@@ -1,7 +1,12 @@
 """Keep the backlog files (source of truth) and the project's PM board (mirror) in step.
 
-Reads specs/pm.json (or $PM_CONFIG). Per story (### E<n>-S<m> - Title) it:
-  - creates the PM task if the story has none (subtask of its epic task),
+Reads specs/pm.json (or $PM_CONFIG). Backlog files come from its "backlog_files" globs
+(default <backlog_dir>/20*.md). A story is a `### ` or `#### ` heading starting with a story id
+("story_id" regex, default E<n>-S<m>); epics are `## Epic <n>: Title` or `## E<n> Title`.
+Fenced code blocks are skipped. Per story it:
+  - matches an existing PM task whose name starts with the story id or equals its title,
+  - otherwise creates the task (subtask of its epic task); a Done or Cancelled story with no
+    task gets none unless sync.create_done is true,
   - pushes the name and the parent epic,
   - merges the status: the side further along wins, a status marked "wins" (Cancelled) wins on
     either side, nothing moves backwards unless --prefer backlog is given,
@@ -40,16 +45,30 @@ DEFAULT_STATUSES = [
     {"box": "-", "label": "Cancelled", "pm": "closed", "rank": 7, "wins": True},
 ]
 
-STORY_RE = re.compile(r"^### (E\d+-S\d+)\s*[-\u2013:]\s*(.*?)\s*$")
-EPIC_RE = re.compile(r"^## Epic (\d+):\s*(.*?)\s*$")
+DEFAULT_STORY_ID = r"E\d+-S\d+"
+# "## Epic 28: title", "## Epic 3 - title", "### Epic 22 execution order", "## E0 Foundations"
+EPIC_RE = re.compile(r"^#{2,3} (?:Epic\s+(\d+)|E(\d+))\b\s*[:\-\u2013]?\s*(.*?)\s*$")
+EPIC_OF_RE = re.compile(r"^E(\d+)-S\d+$")
+HEADING_RE = re.compile(r"^(#{1,6}) ")
 STATUS_RE = re.compile(r"^- \[(.)\] \*\*([^*]+)\*\*(.*)$")
 FIELD_RE = re.compile(r"^\*\*(Touches|Tags|Assignee|Depends on|Links):\*\*\s*(.*)$")
 HOW_TO_TEST_RE = re.compile(r"^\*\*How to test( it)?:?\*\*:?\s*$", re.I)
-BLOCK_END_RE = re.compile(r"^(\*\*[^*]+\*\*|#{2,3} )")
+BLOCK_END_RE = re.compile(r"^(\*\*[^*]+\*\*|#{1,6} )")
 ACCEPT_RE = re.compile(r"^- (Given|When|Then)\b")
 SYNC_LINE = "backlog-sync:"
-ID_RE = re.compile(r"\bE\d+-S\d+\b")
 RANGE_RE = re.compile(r"\b(E\d+)-S(\d+) to (?:E\d+-)?S(\d+)\b")
+STORY_RE = ID_RE = None
+
+
+def configure(cfg):
+    """Build the story patterns from pm.json "story_id" (a regex for one story id)."""
+    global STORY_RE, ID_RE
+    pattern = cfg.get("story_id") or DEFAULT_STORY_ID
+    STORY_RE = re.compile(rf"^(#{{3,4}}) ((?:{pattern}))\s*[-\u2013:]\s*(.*?)\s*$")
+    ID_RE = re.compile(rf"(?<![\w-])(?:{pattern})(?![\w-])")
+
+
+configure({})
 
 
 class Statuses:
@@ -100,24 +119,36 @@ def split_list(value):
 def parse_backlog(path):
     """Return epics {E<n>: title} and stories [{id, title, epic, box, line_no, story, fields...}]."""
     lines = Path(path).read_text().splitlines()
-    epics, stories, current = {}, [], None
+    epics, stories, current, level = {}, [], None, 0
+    reading_test = fence = outer_fence = False
     for i, line in enumerate(lines):
-        m = EPIC_RE.match(line)
-        if m:
-            epics[f"E{m.group(1)}"] = m.group(2)
-            current = None
+        if not reading_test and line.lstrip().startswith("```"):
+            outer_fence = not outer_fence
+            continue
+        if outer_fence:
             continue
         m = STORY_RE.match(line)
         if m:
-            sid = m.group(1)
-            current = {"id": sid, "title": m.group(2), "epic": sid.split("-")[0], "box": None,
-                       "line_no": None, "story": "", "touches": "", "tags": [], "assignee": [],
-                       "depends_on": [], "links": [], "accept": [], "how_to_test": None}
+            sid = m.group(2)
+            e = EPIC_OF_RE.match(sid)
+            current, level = {"id": sid, "title": m.group(3), "epic": f"E{e.group(1)}" if e else "",
+                              "box": None, "line_no": None, "story": "", "touches": "", "tags": [],
+                              "assignee": [], "depends_on": [], "links": [], "accept": [],
+                              "how_to_test": None}, len(m.group(1))
             stories.append(current)
             reading_test = fence = False
             continue
-        if line.startswith("## "):
-            current = None
+        m = EPIC_RE.match(line)
+        if m:
+            key = f"E{m.group(1) or m.group(2)}"
+            title = re.sub(r"\s*execution order$", "", m.group(3), flags=re.I).strip(" :-\u2013")
+            if title and not epics.get(key):
+                epics[key] = title
+            else:
+                epics.setdefault(key, "")
+        h = HEADING_RE.match(line)
+        if h and current and len(h.group(1)) <= level:
+            current, reading_test = None, False
             continue
         if not current:
             continue
@@ -156,6 +187,8 @@ def parse_backlog(path):
     for s in stories:
         if s["how_to_test"] is not None:
             s["how_to_test"] = "\n".join(s["how_to_test"]).strip("\n") or None
+    for key, title in epics.items():
+        epics[key] = title or f"Epic {key[1:]}"
     return epics, stories
 
 
@@ -222,10 +255,27 @@ def resolve_tags(story, cfg):
     return good, bad
 
 
+def touched_folders(touches):
+    """Top folders named in a **Touches:** line: "`webapp/src/x`, `backend/app`" -> [webapp, backend]."""
+    return list(dict.fromkeys(p.strip("./").split("/")[0].lower()
+                              for p in re.findall(r"`([^`]+)`", touches) if p.strip("./")))
+
+
 def resolve_assignees(story, cfg):
-    """PM user ids for the story's **Assignee:** keys, from the pm.json assignees map."""
+    """PM user ids for the story's **Assignee:** keys, from the pm.json assignees map.
+
+    A story with no **Assignee:** line takes the entries for its tags and touched folders, so
+    {"webapp": "<my id>"} assigns you to the webapp stories only, and "*" to every such story.
+    Missing or empty entries assign nobody.
+    """
     people = {k.lower(): v for k, v in cfg.get("assignees", {}).items()}
     ids, unknown = [], []
+    if not story["assignee"]:
+        for key in [t.lower() for t in story["tags"]] + touched_folders(story["touches"]) + ["*"]:
+            value = people.get(key)
+            if value not in (None, ""):
+                ids.extend(str(v) for v in (value if isinstance(value, list) else [value]))
+        return list(dict.fromkeys(ids)), []
     for key in story["assignee"]:
         value = people.get(key.lower())
         if value in (None, ""):
@@ -313,18 +363,41 @@ class ClickUp:
 ADAPTERS = {"clickup": ClickUp}
 
 
+def norm(text):
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def find_task(key, title, tasks, taken):
+    """An existing PM task for a story or epic with no mapping: name starts with its id, or equals its title."""
+    for tid, t in tasks.items():
+        name = t["name"]
+        if tid not in taken and (name == key or name.startswith(f"{key} ")):
+            return tid
+    want = norm(title)
+    for tid, t in tasks.items():
+        if tid not in taken and want and norm(t["name"]) == want:
+            return tid
+    return None
+
+
+def done_boxes(statuses):
+    return {b for b, r in statuses.by_box.items()
+            if b in ("x", "-") or r.get("wins") or r["pm"].lower() in ("done", "complete", "completed", "closed")}
+
+
 def plan(files, mapping, tasks, cfg, statuses, prefer=None):
     """Build the list of actions without touching anything."""
     sync = {"tags": True, "assignees": True, "dependencies": True, "links": True, "description": True,
-            **cfg.get("sync", {})}
+            "create_done": False, **cfg.get("sync", {})}
     actions, warnings, all_stories = [], [], {}
+    finished = done_boxes(statuses)
+    taken = {v for v in mapping.values() if v in tasks}
+    has_card, skipped_done = set(k for k, v in mapping.items() if v in tasks), 0
     for f in files:
         epics, stories = parse_backlog(f)
         for s in stories:
             all_stories[s["id"]] = s
-        for epic, title in epics.items():
-            if epic not in mapping and any(s["epic"] == epic for s in stories):
-                actions.append({"op": "create_epic", "epic": epic, "title": title, "file": f})
+        epic_ops = {}
         for s in stories:
             if s["box"] is None:
                 continue
@@ -341,6 +414,16 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
             want_name = f"{s['id']} {s['title']}"
             tid = mapping.get(s["id"])
             if not tid or tid not in tasks:
+                found = find_task(s["id"], s["title"], tasks, taken)
+                if found:
+                    taken.add(found)
+                    has_card.add(s["id"])
+                    actions.append({"op": "adopt", "sid": s["id"], "id": found, "name": tasks[found]["name"]})
+                    continue
+                if s["box"] in finished and not sync["create_done"]:
+                    skipped_done += 1
+                    continue
+                has_card.add(s["id"])
                 actions.append({"op": "create", "story": s, "status": want_status, "file": f,
                                 "tags": tags if sync["tags"] else [],
                                 "assignees": people if sync["assignees"] else []})
@@ -370,8 +453,22 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
                 missing = [p for p in people if p not in t.get("assignees", [])]
                 if missing:
                     actions.append({"op": "assign", "id": tid, "sid": s["id"], "assignees": missing})
+        # An epic gets a card once any of its stories has one.
+        for epic in dict.fromkeys(st["epic"] for st in stories if st["epic"] and st["id"] in has_card):
+            if epic in has_card or epic in epic_ops or epic in mapping:
+                continue
+            found = find_task(epic, epics.get(epic, ""), tasks, taken)
+            if found:
+                taken.add(found)
+                epic_ops[epic] = {"op": "adopt", "sid": epic, "id": found, "name": tasks[found]["name"]}
+            else:
+                epic_ops[epic] = {"op": "create_epic", "epic": epic, "title": epics.get(epic, epic), "file": f}
+            has_card.add(epic)
+        actions = list(epic_ops.values()) + actions
     # Dependencies and links point at other stories, so they are planned once every story is known.
     for sid, s in all_stories.items():
+        if sid not in has_card:
+            continue
         for kind, refs in (("dependencies", s["depends_on"]), ("links", s["links"])):
             if not sync[kind]:
                 continue
@@ -381,6 +478,8 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
                 if other not in all_stories and other not in mapping:
                     warnings.append(f"{sid}: {kind} names {other}, which is in no backlog")
                     continue
+                if other not in has_card:
+                    continue
                 have = tasks.get(mapping.get(sid, ""), {}).get("depends_on" if kind == "dependencies" else "links", [])
                 if mapping.get(other) and mapping.get(other) in have:
                     continue
@@ -389,6 +488,9 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
                     if mapping.get(sid) and mapping.get(sid) in back:
                         continue
                 actions.append({"op": "depend" if kind == "dependencies" else "link", "sid": sid, "other": other})
+    if skipped_done:
+        warnings.append(f"{skipped_done} done or cancelled stories have no card and get none "
+                        "(set sync.create_done to true to create them)")
     return actions, warnings
 
 
@@ -403,7 +505,10 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
         save_mapping(map_file, mapping)
     for a in actions:
         op = a["op"]
-        if op == "create":
+        if op == "adopt":
+            mapping[a["sid"]] = a["id"]
+            save_mapping(map_file, mapping)
+        elif op == "create":
             s = a["story"]
             ref = mapping.get(s["epic"], "")
             body = {"name": f"{s['id']} {s['title']}", "status": a["status"],
@@ -446,6 +551,8 @@ def describe(a):
         extra = "".join([f" tags={','.join(a['tags'])}" if a["tags"] else "",
                          f" assignees={','.join(a['assignees'])}" if a["assignees"] else ""])
         return f"create        {a['story']['id']} {a['story']['title']} [{a['status']}]{extra}"
+    if op == "adopt":
+        return f"match card    {a['sid']} -> existing task {a['id']} \"{a['name']}\""
     if op == "rename":
         return f"rename        {a['sid']} -> {a['name']}"
     if op == "reparent":
@@ -472,6 +579,7 @@ def load_config(path):
     cfg = json.loads(p.read_text())
     cfg.setdefault("backlog_dir", "specs/backlogs")
     cfg.setdefault("map_file", str(p.with_name("pm-map.json")))
+    configure(cfg)
     return cfg
 
 
@@ -480,9 +588,12 @@ def save_mapping(path, mapping):
 
 
 def backlog_files(cfg, only=None):
+    """The backlog files: pm.json "backlog_files" globs, or <backlog_dir>/20*.md."""
     if only:
         return [Path(only).resolve()]
-    return sorted(Path(cfg["backlog_dir"]).glob("20*.md"))
+    patterns = cfg.get("backlog_files") or [f"{cfg['backlog_dir']}/20*.md"]
+    found = {p for pattern in patterns for p in Path(".").glob(pattern) if p.is_file()}
+    return sorted(found)
 
 
 def cmd_status(cfg, files):

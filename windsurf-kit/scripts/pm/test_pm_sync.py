@@ -1,5 +1,5 @@
 """Unit tests for pm_sync.py: parser, status merge, rewrite, planning and status table. No network."""
-import contextlib, io, sys, tempfile, unittest
+import contextlib, io, os, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,6 +77,48 @@ As a user, I want to switch.
 - [ ] not a story status
 """
 
+OTHER = """# Delivery backlog
+
+## How to use this file
+
+```markdown
+#### E9-S9 - Example only
+- [ ] **Not done**
+```
+
+## Epic status
+
+| Epic | Status |
+|---|---|
+| E0 | open |
+
+## E0 Foundations
+
+#### E0-S1 - Branch and backlog
+
+- [x] **Done** (2026-09-28, mobile ef85a25)
+
+#### E0-S2 - Login screen
+
+- [ ] **Not done**
+
+**Touches:** `webapp/src/app/`
+
+## Epic 1: Platform upgrade
+
+### Epic 1 execution order
+
+#### E1-S1 - Upgrade the SDK
+
+- [ ] **Not done**
+
+**Touches:** `webapp/package.json`, `backend/composer.json`
+
+#### ADD-18 - A shopper deletes their account
+
+- [x] **Done 2026-12-03** (on `mall/s09`)
+"""
+
 CFG = {"pm": "clickup", "clickup": {"default_list": "L1"},
        "tags": {"areas": ["backend", "frontend"], "types": ["feature", "bug"], "repos": ["api", "web"]},
        "assignees": {"backend": "42", "frontend": ""}}
@@ -148,7 +190,7 @@ class SyncTest(unittest.TestCase):
 
     def test_plan_creates_with_known_tags_and_assignees_and_warns_on_unknown(self):
         mapping = {"E28": "epic28", "E29": "list:123"}
-        ops, warnings = ps.plan([self.file], mapping, {}, CFG, self.st)
+        ops, warnings = ps.plan([self.file], mapping, {}, {**CFG, "sync": {"create_done": True}}, self.st)
         create = next(a for a in ops if a["op"] == "create" and a["story"]["id"] == "E28-S1")
         self.assertEqual(create["tags"], ["backend", "feature"])
         self.assertEqual(create["assignees"], ["42"])
@@ -216,6 +258,53 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(any(w.startswith("E29-S2: no How to test") for w in warnings))
         self.assertFalse(any(w.startswith("E28-S2: no How to test") for w in warnings))  # done
         self.assertFalse(any(w.startswith("E28-S1: no How to test") for w in warnings))
+
+    def test_other_formats_four_hash_stories_e0_epics_fences_and_custom_ids(self):
+        f = Path(self.dir.name) / "BACKLOG.md"
+        f.write_text(OTHER)
+        ps.configure({"story_id": r"(?:E\d+-S\d+|ADD-\d+)"})
+        try:
+            epics, stories = ps.parse_backlog(f)
+        finally:
+            ps.configure({})
+        self.assertEqual([s["id"] for s in stories], ["E0-S1", "E0-S2", "E1-S1", "ADD-18"])
+        self.assertEqual(epics, {"E0": "Foundations", "E1": "Platform upgrade"})
+        self.assertEqual([s["box"] for s in stories], ["x", " ", " ", "x"])
+        self.assertEqual(stories[3]["epic"], "")
+        self.assertEqual(stories[1]["touches"], "**Touches:** `webapp/src/app/`")
+
+    def test_adopt_skip_done_and_default_assignee(self):
+        f = Path(self.dir.name) / "BACKLOG.md"
+        f.write_text(OTHER)
+        cfg = {"assignees": {"webapp": "9"}, "sync": {"dependencies": False, "links": False}}
+        tasks = {"t9": task("E0-S2 Login screen", "to do"), "e1": task("Platform upgrade", "to do")}
+        ops, warnings = ps.plan([f], {}, tasks, cfg, self.st)
+        got = [(a["op"], a.get("sid") or a.get("epic") or a["story"]["id"]) for a in ops]
+        self.assertIn(("adopt", "E0-S2"), got)
+        self.assertIn(("adopt", "E1"), got)
+        self.assertIn(("create", "E1-S1"), got)
+        self.assertNotIn(("create", "E0-S1"), got)  # done, no card
+        self.assertIn(("create_epic", "E0"), got)  # E0-S2 has a card, so its epic needs one
+        create = next(a for a in ops if a["op"] == "create")
+        self.assertEqual(create["assignees"], ["9"])
+        self.assertTrue(any("done or cancelled" in w for w in warnings))
+        everyone = ps.resolve_assignees({"assignee": [], "tags": [], "touches": "`src/app/x.tsx`"},
+                                        {"assignees": {"*": "5", "backend": "7"}})
+        self.assertEqual(everyone, (["5"], []))
+
+    def test_backlog_files_globs(self):
+        root = Path(self.dir.name)
+        (root / "specs" / "mall" / "backlog").mkdir(parents=True)
+        for name in ["specs/BACKLOG.md", "specs/mall/backlog/sprint-01.md", "specs/notes.md"]:
+            (root / name).write_text("# x\n")
+        cwd = Path.cwd()
+        os.chdir(root)
+        try:
+            got = ps.backlog_files({"backlog_dir": "specs/backlogs",
+                                    "backlog_files": ["specs/BACKLOG.md", "specs/mall/backlog/sprint-*.md"]})
+        finally:
+            os.chdir(cwd)
+        self.assertEqual([p.as_posix() for p in got], ["specs/BACKLOG.md", "specs/mall/backlog/sprint-01.md"])
 
     def test_status_table(self):
         out = io.StringIO()

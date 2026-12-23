@@ -1,7 +1,7 @@
 ---
 name: x-backlog
 description: Turn a plain explanation into backlog stories (new dated backlog or appended to the one that owns the area), keep the execution order and index current, and mirror it all to the project's PM (ClickUp by default) with statuses, tags, assignees, dependencies and links. Also sets up the PM connection, syncs, links stories and shows progress.
-argument-hint: "<what you want> | setup | sync | status | link <story> <story> [blocks|relates] | pr <story> <repo> <number>"
+argument-hint: "<what you want> | setup | adopt [workspace] [app] [my parts] | sync | status | link <story> <story> [blocks|relates] | pr <story> <repo> <number>"
 allowed-tools: [Read, Edit, Write, Bash, Grep, Glob]
 ---
 
@@ -12,7 +12,7 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
 ## Paths
 
 - Config: `{{PROJECT_ROOT}}/specs/pm.json` (template: `{{TEMPLATES_DIR}}/pm/pm.json`). No config means no PM yet: run **setup** first, or work files-only if the user says so.
-- Backlogs: `backlog_dir` from `pm.json` (default `specs/backlogs/`), index `README.md` in that folder.
+- Backlogs: the `backlog_files` globs in `pm.json` (default `specs/backlogs/20*.md`), index `README.md` in `backlog_dir`. Stories are `### ` or `#### ` headings that start with a story id (`story_id` regex, default `E<n>-S<m>`).
 - Sync engine: `scripts/pm/pm_sync.py` in the kit scripts folder (`.agents/scripts`, `.claude/scripts` or the agent's own). Run it from `{{PROJECT_ROOT}}` as `python3 -I "$(ls .*/scripts/pm/pm_sync.py | head -1)"`, called `pm_sync` below.
 - Templates: `{{TEMPLATES_DIR}}/pm/backlogs-README.md`, `{{TEMPLATES_DIR}}/pm/backlog.md`.
 
@@ -20,7 +20,8 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
 
 | First word | Mode |
 |---|---|
-| `setup` | Connect a PM and write `pm.json` |
+| `setup` | Connect a PM and write `pm.json` (new project) |
+| `adopt` | Connect a project that already has backlogs, and maybe a ClickUp space, without duplicating anything |
 | `sync` | Two-way status sync |
 | `status` | Progress table |
 | `link` | Link two stories |
@@ -87,6 +88,28 @@ Ask one question at a time and wait for each answer. Read live values from the P
 7. **Backlog folder.** Default `specs/backlogs/`; the user may pick another. Create it with the index template if it does not exist.
 8. **Git link.** Offer the `pm-sync` workflow: `bash "$(ls .*/scripts/install-workflows.sh | head -1)" all` stages it with `x-check.yml` when `pm.json` says `clickup`. Show the default map (PR opened to `in review`, merged into `development` to `qa`, merged into `production` to `done`) and ask for their branch names. The user sets, per repo: secret `CLICKUP_TOKEN`, variable `CLICKUP_TEAM_ID`, and `PM_BRANCH_STATUS` when the map differs.
 9. **Write `pm.json`** from the template with the answers, show it, then run `pm_sync sync` (dry run) to prove the connection.
+
+## Mode: adopt
+
+For a project that already has backlogs. Arguments, all optional: workspace (`Glavion`, `TechNation`, ...), app name, and the parts the user works on (`frontend`, `backend`, `mobile`, a folder such as `webapp`, or `all`). Ask for any that are missing, in one question. The goal: every story not yet done has a card, cards that already exist are matched instead of duplicated, and the user is assigned only to their own part, so a supervisor sees their work on the board.
+
+1. **Read the backlogs.** Find the backlog files (`specs/backlogs/20*.md`, `specs/BACKLOG.md`, sprint files ...) and the story heading form (`### E1-S2 - Title`, `#### E1-S2 - Title`, other ids such as `ADD-18`). Propose `backlog_files` and, when ids are not `E<n>-S<m>`, `story_id` (a regex, e.g. `(?:E\d+-S\d+|ADD-\d+)`). Write them into a draft `specs/pm.json` with `"pm": "none"` and run `pm_sync status`: every file shows its counts. A file with 0 stories that should have some means the format is not matched yet; fix the globs or `story_id` before going on. No backlog at all: say so and offer **add work** to start one.
+2. **Workspace and space.** One `clickup_get_workspace_hierarchy` call (MCP; pass `workspace_id` when the account has several). Pick the workspace the user named and the space whose name matches the app. No such space: show the sibling spaces in that workspace and ask before creating one; when the user agrees, create it with the same lists, statuses and tags as the sibling they pick.
+3. **Copy what is there.** Read that space's lists (the one holding app work becomes `default_list`), statuses, tags and members. Build `statuses` from the space's own status names, mapped onto the backlog boxes (`[ ]` open, `[~]` in progress, `[r]` review, `[q]` QA, `[x]` done, `[-]` cancelled, `[!]` needs decision, `[p]` parked) with ranks in the board's order. If the board has no review or QA status, offer to add `in review` and `qa` (after a yes; `space_status` operator, or the user adds them in ClickUp) and add their rows. Tags go into `tags` as they are; never add a tag the board does not have without asking.
+4. **Token.** One Keychain entry per workspace, shared by its projects: `clickup-<workspace>` (for example `clickup-glavion`). If `security find-generic-password -s clickup-<workspace> -w >/dev/null` fails, tell the user to create a personal token in ClickUp (Settings, Apps, API token) and store it themselves with `security add-generic-password -a "$USER" -s clickup-<workspace> -w` (it prompts; never paste the token in chat). Bulk work runs through `pm_sync` and this token, not the MCP: the MCP allows about 100 calls a day.
+5. **Who you are.** `clickup_get_user` gives the user's id. Write `assignees` with that id for the parts they work on only: the area tags (`frontend`, `backend`) and the top folders their stories touch (`webapp`, `backend`, `vienna`), or `"*"` when every story in these backlogs is theirs (check a few `**Touches:**` lines; paths like `src/...` mean the backlog belongs to one app, so use `"*"` if that app is theirs). Never assign anyone else; leave other parts empty. Set `mcp_scope` (step 2 of setup) only if the MCP server is not connected yet.
+6. **Preview, then apply.** Set `"pm": "clickup"` and the `clickup` block (team, space, default_list, `token_keychain_service`), then run `pm_sync sync` (dry run). Report the counts: `match card` (existing cards adopted, by story id at the start of the name or by exact title), `create` (open work with no card), done stories left without a card, `describe`, `assign`. Wait for a yes, then `pm_sync sync --apply`, then run `pm_sync sync` once more: matched cards now get their status, description and assignee, and a third dry run should plan 0 changes.
+7. **Then offer**, one line each: How to test blocks for open stories that lack them (the sync lists them); the `pm-sync` workflow per repo (setup step 8); a `specs/backlogs/README.md` index if the project has none.
+8. **Report** in this shape and nothing longer:
+
+   ```
+   Workspace / space / list: <names>
+   Backlog files: <n> files, <open> open stories, <done> done
+   Cards: <matched> matched, <created> created, <skipped> done left without a card
+   Assigned to you: <n> (<parts>)
+   Status: <the pm_sync status table>
+   Next: <warnings to fix, or "none">
+   ```
 
 ## Mode: sync
 
