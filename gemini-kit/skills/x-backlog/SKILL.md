@@ -9,6 +9,15 @@ allowed-tools: [Read, Edit, Write, Bash, Grep, Glob]
 
 The backlog files are the source of truth. The PM board (ClickUp, or whatever `specs/pm.json` names) mirrors them. Statuses, tags, assignees and links belong to the user's PM setup: read them from there and from `pm.json`, never invent them.
 
+## What the board shows
+
+People who read the board have never seen the backlog files. A card's title and text use plain words only:
+
+- **Title:** the story title alone, naming what the user gets ("Use a saved card with a security check"). Never an epic or story id.
+- **Text:** the usage story, its Given / When / Then lines and **How to test**. No story, epic or issue ids, no backlog paths, no "see the backlog file". Write "once the backend confirms how a saved card is charged", not "once B-30 is closed".
+- **Id:** a lowercase tag on the card (`e12-s3`). That tag is for us and the sync; it is the only place the id appears.
+- **Cards someone else wrote** keep their title and text. Only status, tags, people and links sync.
+
 ## Paths
 
 - Config: `{{PROJECT_ROOT}}/specs/pm.json` (template: `{{TEMPLATES_DIR}}/pm/pm.json`). No config means no PM yet: run **setup** first, or work files-only if the user says so.
@@ -40,8 +49,8 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
    - Ask one question only when two open backlogs fit equally.
 3. **Read the code it touches** (Grep first) so the Facts, Touches and Prompt are true. Keep it short; this is planning, not implementation.
 4. **Write the stories**, one per user-visible outcome and one per area when the work crosses areas. Each story block, in this order:
-   - `### E<n>-S<m> - <title>` then the status line `- [ ] **Not done**`
-   - usage story `As a <role>, I want <goal>, so that <benefit>.` and 1 to 3 Given / When / Then lines, one of them the error case (W-07)
+   - `### E<n>-S<m> - <title>` then the status line `- [ ] **Not done**`. The title becomes the card title: plain words, no ids, no internal names
+   - usage story `As a <role>, I want <goal>, so that <benefit>.` and 1 to 3 Given / When / Then lines, one of them the error case (W-07). These lines and **How to test** go on the card, so follow "What the board shows"; keep ids and blockers in the status line, `**Depends on:**` and `**Prompt**`
    - `**Depends on:**` story ids this one waits on, or `none`
    - `**Touches:**` repo paths
    - `**Tags:**` from `pm.json` `tags` only: one area (frontend, backend, ...) and one type (feature, bug, upgrade, ...)
@@ -55,7 +64,7 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
 7. **Mirror to the PM** when `pm` is not `none`:
    - Run `pm_sync sync` (dry run) and show the planned lines. On the first sync of the session, wait for the user's go; after that, apply directly when the plan only creates and links this run's stories.
    - Then `pm_sync sync --apply`.
-   - No token stored (the engine says so): use the PM's MCP tools instead, one call per new story (ClickUp: `clickup_create_task` with name `E<n>-S<m> <title>`, parent = the epic task, status, tags, assignees; then `clickup_add_task_dependency` / `clickup_add_task_link`), and write each new task id into `map_file` under the story id. Keep MCP use to this run's stories: the MCP server has a daily call limit.
+   - No token stored (the engine says so): use the PM's MCP tools instead, one call per new story (ClickUp: `clickup_create_task` with name = the story title only, the lowercase story id as a tag, `markdown_description` = the usage story, Given / When / Then lines and How to test, parent = the epic task, status, tags, assignees; then `clickup_add_task_dependency` / `clickup_add_task_link`), and write each new task id into `map_file` under the story id. Keep MCP use to this run's stories: the MCP server has a daily call limit.
    - `pm` is a tool with no adapter yet (Linear, Jira, ...): say the files are updated and the board needs the same stories by hand or through that tool's MCP server.
 8. **Report** in this shape and nothing longer:
 
@@ -63,7 +72,7 @@ The backlog files are the source of truth. The PM board (ClickUp, or whatever `s
    Backlog: <file> (new | appended)
    | Story | Title | Area | Depends on | PM |
    |---|---|---|---|---|
-   | E12-S1 | ... | backend | - | [E12-S1 <title>](<task url>) |
+   | E12-S1 | ... | backend | - | [<title>](<task url>) |
    Missing in the PM: tag `ci-cd` (add it in the space), no assignee for `frontend` (add the person to pm.json assignees).
    Next: /x-implement E12-S1
    ```
@@ -98,7 +107,7 @@ For a project that already has backlogs. Arguments, all optional: workspace (`Gl
 3. **Copy what is there.** Read that space's lists (the one holding app work becomes `default_list`), statuses, tags and members. Build `statuses` from the space's own status names, mapped onto the backlog boxes (`[ ]` open, `[~]` in progress, `[r]` review, `[q]` QA, `[x]` done, `[-]` cancelled, `[!]` needs decision, `[p]` parked) with ranks in the board's order. If the board has no review or QA status, offer to add `in review` and `qa` (after a yes; `space_status` operator, or the user adds them in ClickUp) and add their rows. Tags go into `tags` as they are; never add a tag the board does not have without asking.
 4. **Token.** One Keychain entry per workspace, shared by its projects: `clickup-<workspace>` (for example `clickup-glavion`). If `security find-generic-password -s clickup-<workspace> -w >/dev/null` fails, tell the user to create a personal token in ClickUp (Settings, Apps, API token) and store it themselves with `security add-generic-password -a "$USER" -s clickup-<workspace> -w` (it prompts; never paste the token in chat). Bulk work runs through `pm_sync` and this token, not the MCP: the MCP allows about 100 calls a day.
 5. **Who you are.** `clickup_get_user` gives the user's id. Write `assignees` with that id for the parts they work on only: the area tags (`frontend`, `backend`) and the top folders their stories touch (`webapp`, `backend`, `vienna`), or `"*"` when every story in these backlogs is theirs (check a few `**Touches:**` lines; paths like `src/...` mean the backlog belongs to one app, so use `"*"` if that app is theirs). Never assign anyone else; leave other parts empty. Set `mcp_scope` (step 2 of setup) only if the MCP server is not connected yet.
-6. **Preview, then apply.** Set `"pm": "clickup"` and the `clickup` block (team, space, default_list, `token_keychain_service`), then run `pm_sync sync` (dry run). Report the counts: `match card` (existing cards adopted, by story id at the start of the name or by exact title), `create` (open work with no card), done stories left without a card, `describe`, `assign`. Wait for a yes, then `pm_sync sync --apply`, then run `pm_sync sync` once more: matched cards now get their status, description and assignee, and a third dry run should plan 0 changes.
+6. **Preview, then apply.** Set `"pm": "clickup"` and the `clickup` block (team, space, default_list, `token_keychain_service`), then run `pm_sync sync` (dry run). Report the counts: `match card` (existing cards adopted, by story id tag, by an old id-first name or by exact title; `title and text kept` means someone else wrote the card and the sync never rewrites it). Read the open stories' titles and card text first and fix any `card text mentions` warning. A backlog that links a card by URL is a match too: put the task id in `map_file` under the story id, and `"<id>#text": "theirs"` when someone else wrote it. Then report, `create` (open work with no card), done stories left without a card, `describe`, `assign`. Wait for a yes, then `pm_sync sync --apply`, then run `pm_sync sync` once more: matched cards now get their id tag, status and assignee (and title and description when the sync wrote them), and a third dry run should plan 0 changes.
 7. **Then offer**, one line each: How to test blocks for open stories that lack them (the sync lists them); the `pm-sync` workflow per repo (setup step 8); a `specs/backlogs/README.md` index if the project has none.
 8. **Report** in this shape and nothing longer:
 
@@ -131,6 +140,7 @@ Run `pm_sync status` and print its table as is: one row per backlog with Open, N
 
 - Backlog first: never change a status, story or order only in the PM (W-10).
 - Story ids stay in `specs/`. Never in code, comments, tests, docs, branch names or commit messages (Q-17, Q-18).
-- Tags and assignees only from `pm.json`. Never remove a tag, person or link someone set in the PM.
+- No story, epic or issue ids in a card's title or text; the id is a tag.
+- Tags and assignees only from `pm.json` (the story id tag is added by the sync and is not listed there). Never remove a tag, person or link someone set in the PM.
 - Never print, store or ask for a token in chat.
 - Use the user's words for features; plain language in stories.

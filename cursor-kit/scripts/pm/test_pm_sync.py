@@ -130,6 +130,38 @@ def task(name, status, parent=None, **kw):
             "links": kw.get("links", []), "description": kw.get("description", "")}
 
 
+class Board:
+    """In-memory PM adapter."""
+
+    name = "ClickUp"
+
+    def __init__(self, tasks=None):
+        self.tasks = tasks or {}
+
+    def create_task(self, list_id, body):
+        tid = f"n{len(self.tasks)}"
+        self.tasks[tid] = task(body["name"], body["status"], body.get("parent"), tags=list(body["tags"]),
+                               assignees=[str(i) for i in body.get("assignees", [])],
+                               description=body.get("markdown_description", ""))
+        return tid
+
+    def update_task(self, tid, body):
+        for key, value in body.items():
+            self.tasks[tid]["description" if key == "markdown_description" else key] = value
+
+    def add_tag(self, tid, tag):
+        self.tasks[tid]["tags"].append(tag)
+
+    def add_assignees(self, tid, ids):
+        self.tasks[tid]["assignees"] += ids
+
+    def add_dependency(self, tid, other):
+        self.tasks[tid]["depends_on"].append(other)
+
+    def add_link(self, tid, other):
+        self.tasks[tid]["links"].append(other)
+
+
 class SyncTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -192,7 +224,7 @@ class SyncTest(unittest.TestCase):
         mapping = {"E28": "epic28", "E29": "list:123"}
         ops, warnings = ps.plan([self.file], mapping, {}, {**CFG, "sync": {"create_done": True}}, self.st)
         create = next(a for a in ops if a["op"] == "create" and a["story"]["id"] == "E28-S1")
-        self.assertEqual(create["tags"], ["backend", "feature"])
+        self.assertEqual(create["tags"], ["e28-s1", "backend", "feature"])
         self.assertEqual(create["assignees"], ["42"])
         self.assertTrue(any("made-up" in w for w in warnings))
         self.assertTrue(any("nobody-known" in w for w in warnings))
@@ -202,11 +234,11 @@ class SyncTest(unittest.TestCase):
     def test_plan_links_existing_tasks_and_only_adds(self):
         mapping = {"E28": "epic28", "E29": "list:123", "E28-S1": "t1", "E28-S2": "t2",
                    "E29-S1": "t3", "E29-S2": "t4"}
-        tasks = {"t1": task("E28-S1 Switch registry", "parked", "other", tags=["backend", "hand-added"],
+        tasks = {"t1": task("Switch registry", "parked", "other", tags=["e28-s1", "backend", "hand-added"],
                             assignees=["7"], depends_on=["t2"]),
-                 "t2": task("E28-S2 App reads switches", "in review", "epic28"),
-                 "t3": task("E29-S1 Signup", "needs decision", links=["t1"]),
-                 "t4": task("E29-S2 Switcher", "to do")}
+                 "t2": task("App reads switches", "in review", "epic28", tags=["e28-s2"]),
+                 "t3": task("Signup", "needs decision", links=["t1"], tags=["e29-s1"]),
+                 "t4": task("Switcher", "to do", tags=["e29-s2"])}
         ops, _ = ps.plan([self.file], mapping, tasks, {**CFG, "sync": {"description": False}}, self.st)
         kinds = sorted((a["op"], a["sid"]) for a in ops)
         self.assertEqual(kinds, [("assign", "E28-S1"), ("push", "E28-S1"), ("push", "E28-S2"),
@@ -231,21 +263,23 @@ class SyncTest(unittest.TestCase):
         self.assertNotIn("QA checklist", s1["how_to_test"])
         self.assertIsNone(stories[1]["how_to_test"])
 
-    def test_card_description_carries_steps_and_hash(self):
+    def test_card_description_carries_steps_and_nothing_local(self):
         _, stories = ps.parse_backlog(self.file)
-        text, digest = ps.card_description(stories[0], self.file)
+        text, digest = ps.card_description(stories[0])
         self.assertIn("**Acceptance**", text)
         self.assertIn("**How to test**\n\n1. Start", text)
-        self.assertTrue(text.endswith(f"backlog-sync: {digest}"))
-        self.assertIn("not written yet", ps.card_description(stories[1], self.file)[0])
+        for local in (digest, "backlog", str(self.file), "E28"):
+            self.assertNotIn(local, text)
+        self.assertTrue(ps.card_description(stories[1])[0].endswith("Not written yet."))
+        goal = {**stories[1], "story": "", "goal": "hide unfinished screens."}
+        self.assertTrue(ps.card_description(goal)[0].startswith("Hide unfinished screens."))
 
     def test_plan_describes_only_when_story_text_changed(self):
-        mapping = {"E28": "epic28", "E28-S1": "t1"}
         _, stories = ps.parse_backlog(self.file)
         cfg = {**CFG, "sync": {"dependencies": False, "links": False}}
-        current = ps.card_description(stories[0], self.file)[0]
-        tasks = {"t1": task("E28-S1 Switch registry", "to do", "epic28", tags=["backend", "feature"],
-                            assignees=["42"], description=current)}
+        mapping = {"E28": "epic28", "E28-S1": "t1", "E28-S1#text": ps.card_description(stories[0])[1]}
+        tasks = {"t1": task("Switch registry", "to do", "epic28", tags=["e28-s1", "backend", "feature"],
+                            assignees=["42"])}
         ops, _ = ps.plan([self.file], mapping, tasks, cfg, self.st)
         self.assertNotIn(("describe", "E28-S1"), [(a["op"], a.get("sid")) for a in ops])
         self.file.write_text(self.file.read_text().replace("expect the list of switches", "expect 3 switches"))
@@ -291,6 +325,62 @@ class SyncTest(unittest.TestCase):
         everyone = ps.resolve_assignees({"assignee": [], "tags": [], "touches": "`src/app/x.tsx`"},
                                         {"assignees": {"*": "5", "backend": "7"}})
         self.assertEqual(everyone, (["5"], []))
+
+    def test_match_order_tag_then_old_name_then_title(self):
+        tasks = {"a": task("Login", "to do"), "b": task("E1-S1 Login", "to do"),
+                 "c": task("Anything", "to do", tags=["e1-s1"])}
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, set()), "c")
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, {"c"}), "b")
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, {"b", "c"}), "a")
+
+    def test_warns_when_card_text_mentions_a_story_id(self):
+        self.file.write_text(self.file.read_text().replace("so that rollout is safe", "so that E29-S1 is safe"))
+        _, warnings = ps.plan([self.file], {}, {}, CFG, self.st)
+        self.assertTrue(any(w.startswith("E28-S1: the card text mentions E29-S1") for w in warnings))
+
+    def sync(self, board, mapping, cfg):
+        """One plan + apply round against an in-memory board; returns the planned actions."""
+        ops, _ = ps.plan([self.file], mapping, board.tasks, cfg, self.st)
+        ps.apply(ops, mapping, cfg, board, "2026-12-28", Path(self.dir.name) / "map.json")
+        return ops
+
+    def test_board_shows_no_ids_and_settles(self):
+        board, mapping, cfg = Board(), {}, {**CFG, "sync": {"create_done": True}}
+        self.sync(board, mapping, cfg)
+        for t in board.tasks.values():
+            self.assertNotRegex(t["name"] + t["description"], r"E\d+|S\d+|backlog")
+        by_tag = {tag: t["name"] for t in board.tasks.values() for tag in t["tags"]}
+        self.assertEqual((by_tag["e28"], by_tag["e28-s1"]), ("feature switches", "Switch registry"))
+        self.assertEqual(self.sync(board, mapping, cfg), [])
+        # A lost map file is rebuilt from the tags without creating anything.
+        mapping = {}
+        self.assertEqual({a["op"] for a in self.sync(board, mapping, cfg)} - {"adopt", "depend", "link"}, set())
+        self.assertNotIn(ps.THEIRS, mapping.values())
+        self.sync(board, mapping, cfg)
+        self.assertEqual(self.sync(board, mapping, cfg), [])
+
+    def test_old_cards_lose_the_id_and_footer(self):
+        board = Board({"e": task("E28 feature switches", "to do"),
+                       "t": task("E28-S1 Switch registry", "to do", "e",
+                                 description="old text\n\nbacklog-sync: 0123456789")})
+        mapping = {}
+        for _ in range(2):
+            self.sync(board, mapping, CFG)
+        self.assertEqual((board.tasks["e"]["name"], board.tasks["t"]["name"]), ("feature switches", "Switch registry"))
+        self.assertNotIn("backlog-sync", board.tasks["t"]["description"])
+        self.assertIn("e28-s1", board.tasks["t"]["tags"])
+        self.assertEqual(self.sync(board, mapping, CFG), [])
+
+    def test_a_teammates_card_keeps_its_title_and_text(self):
+        board = Board({"t": task("switch  registry", "qa", description="Steps to reproduce")})
+        mapping = {}
+        for _ in range(3):
+            self.sync(board, mapping, CFG)
+        card = board.tasks["t"]
+        self.assertEqual((card["name"], card["description"]), ("switch  registry", "Steps to reproduce"))
+        self.assertIn("e28-s1", card["tags"])
+        self.assertEqual(mapping["E28-S1#text"], ps.THEIRS)
+        self.assertIn("- [q] **QA**", self.file.read_text())
 
     def test_backlog_files_globs(self):
         root = Path(self.dir.name)

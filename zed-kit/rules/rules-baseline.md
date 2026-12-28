@@ -530,9 +530,9 @@ multi-job wiring in `templates/ci/verified_tree.md`. Four things the gate must g
 
 ### W-10 — Backlog files lead; the PM board mirrors them
 **Status:** ACTIVE (applies when the project has a backlog folder or `specs/pm.json`)
-**Why:** When status, order or new work changed only in the PM board, the backlog files went stale and the next session planned from the wrong state. Tags and people made up by the agent cluttered a board the team manages.
-**Detect:** a story, status or execution order changed in the PM with no matching edit in the backlog file; a status line not moved when work started, opened a PR or landed; a tag or assignee on a task that `specs/pm.json` does not list.
-**Fix:** write new work with `/x-backlog`, move the story's status line in the file, then run `/x-backlog sync`. Take tags and assignees only from `specs/pm.json`; ask the user to add missing ones in the PM and in `pm.json`. Never remove what someone set by hand in the PM. The card description (story, Given / When / Then, How to test) comes from the backlog and the sync rewrites it; discussion goes in PM comments.
+**Why:** When status, order or new work changed only in the PM board, the backlog files went stale and the next session planned from the wrong state. Tags and people made up by the agent cluttered a board the team manages. Cards titled with local story ids meant nothing to the people reading them.
+**Detect:** a story, status or execution order changed in the PM with no matching edit in the backlog file; a status line not moved when work started, opened a PR or landed; a tag or assignee on a task that `specs/pm.json` does not list (the story id tag is the exception); a story, epic or issue id, or a backlog path, in a card's title or text.
+**Fix:** write new work with `/x-backlog`, move the story's status line in the file, then run `/x-backlog sync`. Take tags and assignees only from `specs/pm.json`; ask the user to add missing ones in the PM and in `pm.json`. Never remove what someone set by hand in the PM. Card titles and text use plain words any teammate can follow; the story id goes on the card only as a lowercase tag (`e12-s3`). The card description (story, Given / When / Then, How to test) comes from the backlog and the sync rewrites it; discussion goes in PM comments.
 
 ---
 

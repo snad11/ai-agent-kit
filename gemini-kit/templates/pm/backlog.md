@@ -19,6 +19,7 @@
 - Usage story first (W-07); stay inside the story (Q-19).
 - Tests with each story (W-02), run against the testing environment (W-05).
 - How to test under every story: planned when the story is written, replaced with the real steps at Done (W-09). The PM card shows it.
+- Story titles, usage stories, Given / When / Then lines and How to test appear on the PM card: plain words, no ids.
 
 ## Execution order
 

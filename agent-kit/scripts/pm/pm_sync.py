@@ -4,17 +4,21 @@ Reads specs/pm.json (or $PM_CONFIG). Backlog files come from its "backlog_files"
 (default <backlog_dir>/20*.md). A story is a `### ` or `#### ` heading starting with a story id
 ("story_id" regex, default E<n>-S<m>); epics are `## Epic <n>: Title` or `## E<n> Title`.
 Fenced code blocks are skipped. Per story it:
-  - matches an existing PM task whose name starts with the story id or equals its title,
+  - matches an existing PM task by its story id tag (e1-s2), by an old "E1-S2 title" name, or by
+    its exact title,
   - otherwise creates the task (subtask of its epic task); a Done or Cancelled story with no
     task gets none unless sync.create_done is true,
+  - names the card with the plain story title and keeps the story id as a tag only: people reading
+    the board never see ids, file paths or sync marks in a title or description,
   - pushes the name and the parent epic,
   - merges the status: the side further along wins, a status marked "wins" (Cancelled) wins on
     either side, nothing moves backwards unless --prefer backlog is given,
   - adds the story's **Tags:**, **Assignee:**, **Depends on:** and **Links:** to the task.
     It only ever adds: tags, people and links set by hand in the PM stay,
-  - writes the card description from the story: the usage story, its Given / When / Then lines
-    and its **How to test** steps. The backlog owns the description: when that text changes in the
-    file (a backlog-sync hash line on the card tells), the next sync rewrites it.
+  - writes the card description from the story: the usage story (or **Goal:** line), its
+    Given / When / Then lines and its **How to test** steps. When that text changes in the file (a
+    hash in the map file under "<id>#text" tells), the next sync rewrites it. A card somebody else
+    wrote is marked "theirs" there: its title and description are never touched.
 A status pulled from the PM rewrites only that story's status line in the backlog file.
 
 Usage (run from the project root):
@@ -51,11 +55,12 @@ EPIC_RE = re.compile(r"^#{2,3} (?:Epic\s+(\d+)|E(\d+))\b\s*[:\-\u2013]?\s*(.*?)\
 EPIC_OF_RE = re.compile(r"^E(\d+)-S\d+$")
 HEADING_RE = re.compile(r"^(#{1,6}) ")
 STATUS_RE = re.compile(r"^- \[(.)\] \*\*([^*]+)\*\*(.*)$")
-FIELD_RE = re.compile(r"^\*\*(Touches|Tags|Assignee|Depends on|Links):\*\*\s*(.*)$")
+FIELD_RE = re.compile(r"^\*\*(Goal|Touches|Tags|Assignee|Depends on|Links):\*\*\s*(.*)$")
 HOW_TO_TEST_RE = re.compile(r"^\*\*How to test( it)?:?\*\*:?\s*$", re.I)
 BLOCK_END_RE = re.compile(r"^(\*\*[^*]+\*\*|#{1,6} )")
 ACCEPT_RE = re.compile(r"^- (Given|When|Then)\b")
-SYNC_LINE = "backlog-sync:"
+OLD_SYNC_LINE = "backlog-sync:"  # footer that older versions wrote on the cards they own
+THEIRS = "theirs"
 RANGE_RE = re.compile(r"\b(E\d+)-S(\d+) to (?:E\d+-)?S(\d+)\b")
 STORY_RE = ID_RE = None
 
@@ -132,7 +137,7 @@ def parse_backlog(path):
             sid = m.group(2)
             e = EPIC_OF_RE.match(sid)
             current, level = {"id": sid, "title": m.group(3), "epic": f"E{e.group(1)}" if e else "",
-                              "box": None, "line_no": None, "story": "", "touches": "", "tags": [],
+                              "box": None, "line_no": None, "story": "", "goal": "", "touches": "", "tags": [],
                               "assignee": [], "depends_on": [], "links": [], "accept": [],
                               "how_to_test": None}, len(m.group(1))
             stories.append(current)
@@ -172,7 +177,9 @@ def parse_backlog(path):
         f = FIELD_RE.match(line)
         if f:
             key, value = f.group(1), f.group(2)
-            if key == "Touches":
+            if key == "Goal":
+                current["goal"] = value
+            elif key == "Touches":
                 current["touches"] = line
             elif key == "Tags":
                 current["tags"] = split_list(value)
@@ -192,28 +199,25 @@ def parse_backlog(path):
     return epics, stories
 
 
-def show_path(path):
-    """The backlog path as the team sees it: relative to the project root when it is inside it."""
-    p = Path(path).resolve()
-    try:
-        return p.relative_to(Path.cwd()).as_posix()
-    except ValueError:
-        return p.as_posix()
+def id_tag(sid):
+    """The tag that ties a PM card to its story or epic; the only place the id appears in the PM."""
+    return sid.lower()
 
 
-def card_description(story, path):
-    """The PM card text for a story, ending in a hash line so sync can tell when it is stale."""
-    parts = [story["story"] or story["title"]]
+def text_key(sid):
+    """Map-file key holding the hash of the card text last written, or THEIRS."""
+    return f"{sid}#text"
+
+
+def card_description(story):
+    """The PM card text for a story, in words any reader can follow, and its hash."""
+    goal = story["goal"][:1].upper() + story["goal"][1:]
+    parts = [story["story"] or goal or story["title"]]
     if story["accept"]:
         parts.append("**Acceptance**\n\n" + "\n".join(story["accept"]))
-    if story["how_to_test"]:
-        parts.append("**How to test**\n\n" + story["how_to_test"])
-    else:
-        parts.append("**How to test:** not written yet - see the backlog file.")
-    parts.append(f"Full story: {show_path(path)}")
+    parts.append("**How to test**\n\n" + (story["how_to_test"] or "Not written yet."))
     text = "\n\n".join(parts)
-    digest = hashlib.sha1(text.encode()).hexdigest()[:10]
-    return f"{text}\n\n{SYNC_LINE} {digest}", digest
+    return text, hashlib.sha1(text.encode()).hexdigest()[:10]
 
 
 def execution_order(path):
@@ -368,21 +372,36 @@ def norm(text):
 
 
 def find_task(key, title, tasks, taken):
-    """An existing PM task for a story or epic with no mapping: name starts with its id, or equals its title."""
-    for tid, t in tasks.items():
-        name = t["name"]
-        if tid not in taken and (name == key or name.startswith(f"{key} ")):
+    """An existing PM task for a story or epic with no mapping: id tag, then old id-first name, then title."""
+    free = {tid: t for tid, t in tasks.items() if tid not in taken}
+    for tid, t in free.items():
+        if id_tag(key) in t.get("tags", []):
+            return tid
+    for tid, t in free.items():
+        if t["name"] == key or t["name"].startswith(f"{key} "):
             return tid
     want = norm(title)
-    for tid, t in tasks.items():
-        if tid not in taken and want and norm(t["name"]) == want:
+    for tid, t in free.items():
+        if want and norm(t["name"]) == want:
             return tid
     return None
+
+
+def written_by_sync(task, title):
+    """True when a matched card's text came from this sync, so it is safe to rewrite."""
+    text = task.get("description", "")
+    return OLD_SYNC_LINE in text or (norm(task["name"]) == norm(title) and "how to test" in text.lower())
 
 
 def done_boxes(statuses):
     return {b for b, r in statuses.by_box.items()
             if b in ("x", "-") or r.get("wins") or r["pm"].lower() in ("done", "complete", "completed", "closed")}
+
+
+def leftover_ids(story, text):
+    """Warn about story ids in what the card shows; people reading the board can't look them up."""
+    found = list(dict.fromkeys(ID_RE.findall(f"{story['title']}\n{text}")))
+    return [f"{story['id']}: the card text mentions {', '.join(found)}; say it in plain words"] if found else []
 
 
 def plan(files, mapping, tasks, cfg, statuses, prefer=None):
@@ -411,26 +430,31 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
             warnings += [f"{s['id']}: assignee '{p}' is not in pm.json assignees" for p in bad_people]
             if not s["how_to_test"] and s["box"] not in ("x", "-"):
                 warnings.append(f"{s['id']}: no How to test block; testers will not know how to check it")
-            want_name = f"{s['id']} {s['title']}"
+            text, digest = card_description(s)
+            theirs = mapping.get(text_key(s["id"])) == THEIRS
             tid = mapping.get(s["id"])
             if not tid or tid not in tasks:
                 found = find_task(s["id"], s["title"], tasks, taken)
                 if found:
                     taken.add(found)
                     has_card.add(s["id"])
-                    actions.append({"op": "adopt", "sid": s["id"], "id": found, "name": tasks[found]["name"]})
+                    actions.append({"op": "adopt", "sid": s["id"], "id": found, "name": tasks[found]["name"],
+                                    "theirs": not written_by_sync(tasks[found], s["title"])})
                     continue
                 if s["box"] in finished and not sync["create_done"]:
                     skipped_done += 1
                     continue
                 has_card.add(s["id"])
+                warnings += leftover_ids(s, text)
                 actions.append({"op": "create", "story": s, "status": want_status, "file": f,
-                                "tags": tags if sync["tags"] else [],
+                                "tags": [id_tag(s["id"])] + (tags if sync["tags"] else []),
                                 "assignees": people if sync["assignees"] else []})
                 continue
             t = tasks[tid]
-            if t["name"] != want_name:
-                actions.append({"op": "rename", "id": tid, "sid": s["id"], "name": want_name})
+            if not theirs:
+                warnings += leftover_ids(s, text)
+                if t["name"] != s["title"]:
+                    actions.append({"op": "rename", "id": tid, "sid": s["id"], "name": s["title"]})
             epic_ref = mapping.get(s["epic"], "")
             if epic_ref and not epic_ref.startswith("list:") and t["parent"] != epic_ref:
                 actions.append({"op": "reparent", "id": tid, "sid": s["id"], "parent": epic_ref})
@@ -441,21 +465,26 @@ def plan(files, mapping, tasks, cfg, statuses, prefer=None):
                 row = statuses.by_pm[step[1]]
                 actions.append({"op": "pull", "sid": s["id"], "file": f, "line_no": s["line_no"],
                                 "box": row["box"], "label": row["label"], "was": want_status, "status": step[1]})
-            if sync["description"]:
-                _, digest = card_description(s, f)
-                if f"{SYNC_LINE} {digest}" not in t.get("description", ""):
-                    actions.append({"op": "describe", "id": tid, "sid": s["id"], "story": s, "file": f})
-            if sync["tags"]:
-                for tag in tags:
-                    if tag not in t.get("tags", []):
-                        actions.append({"op": "tag", "id": tid, "sid": s["id"], "tag": tag})
+            if sync["description"] and not theirs and mapping.get(text_key(s["id"])) != digest:
+                actions.append({"op": "describe", "id": tid, "sid": s["id"], "story": s})
+            for tag in [id_tag(s["id"])] + (tags if sync["tags"] else []):
+                if tag not in t.get("tags", []):
+                    actions.append({"op": "tag", "id": tid, "sid": s["id"], "tag": tag})
             if sync["assignees"]:
                 missing = [p for p in people if p not in t.get("assignees", [])]
                 if missing:
                     actions.append({"op": "assign", "id": tid, "sid": s["id"], "assignees": missing})
         # An epic gets a card once any of its stories has one.
         for epic in dict.fromkeys(st["epic"] for st in stories if st["epic"] and st["id"] in has_card):
-            if epic in has_card or epic in epic_ops or epic in mapping:
+            if epic in epic_ops:
+                continue
+            card = tasks.get(mapping.get(epic, ""))
+            if card:
+                if card["name"].startswith(f"{epic} "):
+                    actions.append({"op": "rename", "id": mapping[epic], "sid": epic, "name": epics.get(epic, epic)})
+                if id_tag(epic) not in card.get("tags", []):
+                    actions.append({"op": "tag", "id": mapping[epic], "sid": epic, "tag": id_tag(epic)})
+            if epic in has_card or epic in mapping:
                 continue
             found = find_task(epic, epics.get(epic, ""), tasks, taken)
             if found:
@@ -500,20 +529,22 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
     repos = cfg.get("tags", {}).get("repos", [])
     for a in [a for a in actions if a["op"] == "create_epic"]:
         mapping[a["epic"]] = adapter.create_task(default_list, {
-            "name": f"{a['epic']} {a['title']}", "status": statuses_first, "tags": ["epic"],
-            "description": f"Epic. Stories and detail: {show_path(a['file'])}"})
+            "name": a["title"], "status": statuses_first, "tags": ["epic", id_tag(a["epic"])]})
         save_mapping(map_file, mapping)
     for a in actions:
         op = a["op"]
         if op == "adopt":
             mapping[a["sid"]] = a["id"]
+            if a.get("theirs"):
+                mapping[text_key(a["sid"])] = THEIRS
             save_mapping(map_file, mapping)
         elif op == "create":
             s = a["story"]
             ref = mapping.get(s["epic"], "")
-            body = {"name": f"{s['id']} {s['title']}", "status": a["status"],
+            text, digest = card_description(s)
+            body = {"name": s["title"], "status": a["status"],
                     "tags": sorted(set(a["tags"] + repo_tags(s["touches"], repos))),
-                    "markdown_description": card_description(s, a["file"])[0]}
+                    "markdown_description": text}
             if a["assignees"]:
                 body["assignees"] = [int(i) if i.isdigit() else i for i in a["assignees"]]
             list_id = default_list
@@ -522,13 +553,17 @@ def apply(actions, mapping, cfg, adapter, today, map_file):
             elif ref:
                 body["parent"] = ref
             mapping[s["id"]] = adapter.create_task(list_id, body)
+            mapping[text_key(s["id"])] = digest
             save_mapping(map_file, mapping)
         elif op == "rename":
             adapter.update_task(a["id"], {"name": a["name"]})
         elif op == "reparent":
             adapter.update_task(a["id"], {"parent": a["parent"]})
         elif op == "describe":
-            adapter.update_task(a["id"], {"markdown_description": card_description(a["story"], a["file"])[0]})
+            text, digest = card_description(a["story"])
+            adapter.update_task(a["id"], {"markdown_description": text})
+            mapping[text_key(a["sid"])] = digest
+            save_mapping(map_file, mapping)
         elif op == "push":
             adapter.update_task(a["id"], {"status": a["status"]})
         elif op == "pull":
@@ -552,13 +587,14 @@ def describe(a):
                          f" assignees={','.join(a['assignees'])}" if a["assignees"] else ""])
         return f"create        {a['story']['id']} {a['story']['title']} [{a['status']}]{extra}"
     if op == "adopt":
-        return f"match card    {a['sid']} -> existing task {a['id']} \"{a['name']}\""
+        return f"match card    {a['sid']} -> existing task {a['id']} \"{a['name']}\"" + (
+            " (title and text kept)" if a.get("theirs") else "")
     if op == "rename":
         return f"rename        {a['sid']} -> {a['name']}"
     if op == "reparent":
         return f"reparent      {a['sid']} -> epic task {a['parent']}"
     if op == "describe":
-        return f"describe      {a['sid']} (story text changed)"
+        return f"describe      {a['sid']} (card text differs from the backlog)"
     if op == "push":
         return f"push status   {a['sid']} PM {a['was']} -> {a['status']}"
     if op == "pull":
