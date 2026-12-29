@@ -1,5 +1,5 @@
 """Unit tests for pm_sync.py: parser, status merge, rewrite, planning and status table. No network."""
-import contextlib, io, sys, tempfile, unittest
+import contextlib, io, os, sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,11 +22,31 @@ FIXTURE = """# Test backlog
 
 As an admin, I want switches, so that rollout is safe.
 
+- Given a switch is off / When I open Settings / Then the screen is hidden.
+- Given no permission / When I toggle / Then I see "Not allowed".
+
 **Depends on:** E28-S2
 **Touches:** `api/app/`, `web/src/`
 **Tags:** backend, `feature`, made-up
 **Assignee:** backend
 **Links:** E29-S1
+
+**Tests:** registry returns switches.
+
+**How to test**
+
+1. Start: `make up`. Go to http://localhost:3000/settings.
+2. Click **Switches** -> expect the list of switches.
+
+```
+curl -s localhost:8000/switches
+```
+
+3. Failure case: sign in as a viewer and toggle -> expect "Not allowed".
+
+**QA checklist**
+
+- [ ] list shows
 
 ### E28-S2 - App reads switches
 
@@ -57,6 +77,48 @@ As a user, I want to switch.
 - [ ] not a story status
 """
 
+OTHER = """# Delivery backlog
+
+## How to use this file
+
+```markdown
+#### E9-S9 - Example only
+- [ ] **Not done**
+```
+
+## Epic status
+
+| Epic | Status |
+|---|---|
+| E0 | open |
+
+## E0 Foundations
+
+#### E0-S1 - Branch and backlog
+
+- [x] **Done** (2026-09-28, mobile ef85a25)
+
+#### E0-S2 - Login screen
+
+- [ ] **Not done**
+
+**Touches:** `webapp/src/app/`
+
+## Epic 1: Platform upgrade
+
+### Epic 1 execution order
+
+#### E1-S1 - Upgrade the SDK
+
+- [ ] **Not done**
+
+**Touches:** `webapp/package.json`, `backend/composer.json`
+
+#### ADD-18 - A shopper deletes their account
+
+- [x] **Done 2026-12-03** (on `mall/s09`)
+"""
+
 CFG = {"pm": "clickup", "clickup": {"default_list": "L1"},
        "tags": {"areas": ["backend", "frontend"], "types": ["feature", "bug"], "repos": ["api", "web"]},
        "assignees": {"backend": "42", "frontend": ""}}
@@ -65,7 +127,39 @@ CFG = {"pm": "clickup", "clickup": {"default_list": "L1"},
 def task(name, status, parent=None, **kw):
     return {"name": name, "status": status, "parent": parent, "tags": kw.get("tags", []),
             "assignees": kw.get("assignees", []), "depends_on": kw.get("depends_on", []),
-            "links": kw.get("links", [])}
+            "links": kw.get("links", []), "description": kw.get("description", "")}
+
+
+class Board:
+    """In-memory PM adapter."""
+
+    name = "ClickUp"
+
+    def __init__(self, tasks=None):
+        self.tasks = tasks or {}
+
+    def create_task(self, list_id, body):
+        tid = f"n{len(self.tasks)}"
+        self.tasks[tid] = task(body["name"], body["status"], body.get("parent"), tags=list(body["tags"]),
+                               assignees=[str(i) for i in body.get("assignees", [])],
+                               description=body.get("markdown_description", ""))
+        return tid
+
+    def update_task(self, tid, body):
+        for key, value in body.items():
+            self.tasks[tid]["description" if key == "markdown_description" else key] = value
+
+    def add_tag(self, tid, tag):
+        self.tasks[tid]["tags"].append(tag)
+
+    def add_assignees(self, tid, ids):
+        self.tasks[tid]["assignees"] += ids
+
+    def add_dependency(self, tid, other):
+        self.tasks[tid]["depends_on"].append(other)
+
+    def add_link(self, tid, other):
+        self.tasks[tid]["links"].append(other)
 
 
 class SyncTest(unittest.TestCase):
@@ -128,9 +222,9 @@ class SyncTest(unittest.TestCase):
 
     def test_plan_creates_with_known_tags_and_assignees_and_warns_on_unknown(self):
         mapping = {"E28": "epic28", "E29": "list:123"}
-        ops, warnings = ps.plan([self.file], mapping, {}, CFG, self.st)
+        ops, warnings = ps.plan([self.file], mapping, {}, {**CFG, "sync": {"create_done": True}}, self.st)
         create = next(a for a in ops if a["op"] == "create" and a["story"]["id"] == "E28-S1")
-        self.assertEqual(create["tags"], ["backend", "feature"])
+        self.assertEqual(create["tags"], ["e28-s1", "backend", "feature"])
         self.assertEqual(create["assignees"], ["42"])
         self.assertTrue(any("made-up" in w for w in warnings))
         self.assertTrue(any("nobody-known" in w for w in warnings))
@@ -140,12 +234,12 @@ class SyncTest(unittest.TestCase):
     def test_plan_links_existing_tasks_and_only_adds(self):
         mapping = {"E28": "epic28", "E29": "list:123", "E28-S1": "t1", "E28-S2": "t2",
                    "E29-S1": "t3", "E29-S2": "t4"}
-        tasks = {"t1": task("E28-S1 Switch registry", "parked", "other", tags=["backend", "hand-added"],
+        tasks = {"t1": task("Switch registry", "parked", "other", tags=["e28-s1", "backend", "hand-added"],
                             assignees=["7"], depends_on=["t2"]),
-                 "t2": task("E28-S2 App reads switches", "in review", "epic28"),
-                 "t3": task("E29-S1 Signup", "needs decision", links=["t1"]),
-                 "t4": task("E29-S2 Switcher", "to do")}
-        ops, _ = ps.plan([self.file], mapping, tasks, CFG, self.st)
+                 "t2": task("App reads switches", "in review", "epic28", tags=["e28-s2"]),
+                 "t3": task("Signup", "needs decision", links=["t1"], tags=["e29-s1"]),
+                 "t4": task("Switcher", "to do", tags=["e29-s2"])}
+        ops, _ = ps.plan([self.file], mapping, tasks, {**CFG, "sync": {"description": False}}, self.st)
         kinds = sorted((a["op"], a["sid"]) for a in ops)
         self.assertEqual(kinds, [("assign", "E28-S1"), ("push", "E28-S1"), ("push", "E28-S2"),
                                  ("reparent", "E28-S1"), ("tag", "E28-S1")])
@@ -158,6 +252,149 @@ class SyncTest(unittest.TestCase):
         self.assertIn(("create_epic", "E28"), [(a["op"], a.get("epic")) for a in ops])
         pull = next(a for a in ops if a["op"] == "pull")
         self.assertEqual((pull["sid"], pull["box"], pull["label"]), ("E28-S1", "q", "QA"))
+
+    def test_parser_reads_acceptance_and_how_to_test(self):
+        _, stories = ps.parse_backlog(self.file)
+        s1 = stories[0]
+        self.assertEqual(len(s1["accept"]), 2)
+        self.assertTrue(s1["how_to_test"].startswith("1. Start: `make up`"))
+        self.assertIn("curl -s localhost:8000/switches", s1["how_to_test"])
+        self.assertTrue(s1["how_to_test"].endswith('expect "Not allowed".'))
+        self.assertNotIn("QA checklist", s1["how_to_test"])
+        self.assertIsNone(stories[1]["how_to_test"])
+
+    def test_card_description_carries_steps_and_nothing_local(self):
+        _, stories = ps.parse_backlog(self.file)
+        text, digest = ps.card_description(stories[0])
+        self.assertIn("**Acceptance**", text)
+        self.assertIn("**How to test**\n\n1. Start", text)
+        for local in (digest, "backlog", str(self.file), "E28"):
+            self.assertNotIn(local, text)
+        self.assertTrue(ps.card_description(stories[1])[0].endswith("Not written yet."))
+        goal = {**stories[1], "story": "", "goal": "hide unfinished screens."}
+        self.assertTrue(ps.card_description(goal)[0].startswith("Hide unfinished screens."))
+
+    def test_plan_describes_only_when_story_text_changed(self):
+        _, stories = ps.parse_backlog(self.file)
+        cfg = {**CFG, "sync": {"dependencies": False, "links": False}}
+        mapping = {"E28": "epic28", "E28-S1": "t1", "E28-S1#text": ps.card_description(stories[0])[1]}
+        tasks = {"t1": task("Switch registry", "to do", "epic28", tags=["e28-s1", "backend", "feature"],
+                            assignees=["42"])}
+        ops, _ = ps.plan([self.file], mapping, tasks, cfg, self.st)
+        self.assertNotIn(("describe", "E28-S1"), [(a["op"], a.get("sid")) for a in ops])
+        self.file.write_text(self.file.read_text().replace("expect the list of switches", "expect 3 switches"))
+        ops, _ = ps.plan([self.file], mapping, tasks, cfg, self.st)
+        self.assertIn(("describe", "E28-S1"), [(a["op"], a.get("sid")) for a in ops])
+
+    def test_missing_how_to_test_warns_and_still_creates(self):
+        ops, warnings = ps.plan([self.file], {"E29": "list:1"}, {}, CFG, self.st)
+        self.assertIn("E29-S2", [a["story"]["id"] for a in ops if a["op"] == "create"])
+        self.assertTrue(any(w.startswith("E29-S2: no How to test") for w in warnings))
+        self.assertFalse(any(w.startswith("E28-S2: no How to test") for w in warnings))  # done
+        self.assertFalse(any(w.startswith("E28-S1: no How to test") for w in warnings))
+
+    def test_other_formats_four_hash_stories_e0_epics_fences_and_custom_ids(self):
+        f = Path(self.dir.name) / "BACKLOG.md"
+        f.write_text(OTHER)
+        ps.configure({"story_id": r"(?:E\d+-S\d+|ADD-\d+)"})
+        try:
+            epics, stories = ps.parse_backlog(f)
+        finally:
+            ps.configure({})
+        self.assertEqual([s["id"] for s in stories], ["E0-S1", "E0-S2", "E1-S1", "ADD-18"])
+        self.assertEqual(epics, {"E0": "Foundations", "E1": "Platform upgrade"})
+        self.assertEqual([s["box"] for s in stories], ["x", " ", " ", "x"])
+        self.assertEqual(stories[3]["epic"], "")
+        self.assertEqual(stories[1]["touches"], "**Touches:** `webapp/src/app/`")
+
+    def test_adopt_skip_done_and_default_assignee(self):
+        f = Path(self.dir.name) / "BACKLOG.md"
+        f.write_text(OTHER)
+        cfg = {"assignees": {"webapp": "9"}, "sync": {"dependencies": False, "links": False}}
+        tasks = {"t9": task("E0-S2 Login screen", "to do"), "e1": task("Platform upgrade", "to do")}
+        ops, warnings = ps.plan([f], {}, tasks, cfg, self.st)
+        got = [(a["op"], a.get("sid") or a.get("epic") or a["story"]["id"]) for a in ops]
+        self.assertIn(("adopt", "E0-S2"), got)
+        self.assertIn(("adopt", "E1"), got)
+        self.assertIn(("create", "E1-S1"), got)
+        self.assertNotIn(("create", "E0-S1"), got)  # done, no card
+        self.assertIn(("create_epic", "E0"), got)  # E0-S2 has a card, so its epic needs one
+        create = next(a for a in ops if a["op"] == "create")
+        self.assertEqual(create["assignees"], ["9"])
+        self.assertTrue(any("done or cancelled" in w for w in warnings))
+        everyone = ps.resolve_assignees({"assignee": [], "tags": [], "touches": "`src/app/x.tsx`"},
+                                        {"assignees": {"*": "5", "backend": "7"}})
+        self.assertEqual(everyone, (["5"], []))
+
+    def test_match_order_tag_then_old_name_then_title(self):
+        tasks = {"a": task("Login", "to do"), "b": task("E1-S1 Login", "to do"),
+                 "c": task("Anything", "to do", tags=["e1-s1"])}
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, set()), "c")
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, {"c"}), "b")
+        self.assertEqual(ps.find_task("E1-S1", "Login", tasks, {"b", "c"}), "a")
+
+    def test_warns_when_card_text_mentions_a_story_id(self):
+        self.file.write_text(self.file.read_text().replace("so that rollout is safe", "so that E29-S1 is safe"))
+        _, warnings = ps.plan([self.file], {}, {}, CFG, self.st)
+        self.assertTrue(any(w.startswith("E28-S1: the card text mentions E29-S1") for w in warnings))
+
+    def sync(self, board, mapping, cfg):
+        """One plan + apply round against an in-memory board; returns the planned actions."""
+        ops, _ = ps.plan([self.file], mapping, board.tasks, cfg, self.st)
+        ps.apply(ops, mapping, cfg, board, "2026-12-28", Path(self.dir.name) / "map.json")
+        return ops
+
+    def test_board_shows_no_ids_and_settles(self):
+        board, mapping, cfg = Board(), {}, {**CFG, "sync": {"create_done": True}}
+        self.sync(board, mapping, cfg)
+        for t in board.tasks.values():
+            self.assertNotRegex(t["name"] + t["description"], r"E\d+|S\d+|backlog")
+        by_tag = {tag: t["name"] for t in board.tasks.values() for tag in t["tags"]}
+        self.assertEqual((by_tag["e28"], by_tag["e28-s1"]), ("feature switches", "Switch registry"))
+        self.assertEqual(self.sync(board, mapping, cfg), [])
+        # A lost map file is rebuilt from the tags without creating anything.
+        mapping = {}
+        self.assertEqual({a["op"] for a in self.sync(board, mapping, cfg)} - {"adopt", "depend", "link"}, set())
+        self.assertNotIn(ps.THEIRS, mapping.values())
+        self.sync(board, mapping, cfg)
+        self.assertEqual(self.sync(board, mapping, cfg), [])
+
+    def test_old_cards_lose_the_id_and_footer(self):
+        board = Board({"e": task("E28 feature switches", "to do"),
+                       "t": task("E28-S1 Switch registry", "to do", "e",
+                                 description="old text\n\nbacklog-sync: 0123456789")})
+        mapping = {}
+        for _ in range(2):
+            self.sync(board, mapping, CFG)
+        self.assertEqual((board.tasks["e"]["name"], board.tasks["t"]["name"]), ("feature switches", "Switch registry"))
+        self.assertNotIn("backlog-sync", board.tasks["t"]["description"])
+        self.assertIn("e28-s1", board.tasks["t"]["tags"])
+        self.assertEqual(self.sync(board, mapping, CFG), [])
+
+    def test_a_teammates_card_keeps_its_title_and_text(self):
+        board = Board({"t": task("switch  registry", "qa", description="Steps to reproduce")})
+        mapping = {}
+        for _ in range(3):
+            self.sync(board, mapping, CFG)
+        card = board.tasks["t"]
+        self.assertEqual((card["name"], card["description"]), ("switch  registry", "Steps to reproduce"))
+        self.assertIn("e28-s1", card["tags"])
+        self.assertEqual(mapping["E28-S1#text"], ps.THEIRS)
+        self.assertIn("- [q] **QA**", self.file.read_text())
+
+    def test_backlog_files_globs(self):
+        root = Path(self.dir.name)
+        (root / "specs" / "mall" / "backlog").mkdir(parents=True)
+        for name in ["specs/BACKLOG.md", "specs/mall/backlog/sprint-01.md", "specs/notes.md"]:
+            (root / name).write_text("# x\n")
+        cwd = Path.cwd()
+        os.chdir(root)
+        try:
+            got = ps.backlog_files({"backlog_dir": "specs/backlogs",
+                                    "backlog_files": ["specs/BACKLOG.md", "specs/mall/backlog/sprint-*.md"]})
+        finally:
+            os.chdir(cwd)
+        self.assertEqual([p.as_posix() for p in got], ["specs/BACKLOG.md", "specs/mall/backlog/sprint-01.md"])
 
     def test_status_table(self):
         out = io.StringIO()

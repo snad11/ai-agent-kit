@@ -102,6 +102,8 @@ Ask, one at a time, after the project context:
 
 From then on, `/x-backlog <what you want>` adds work to the right backlog and mirrors it to the PM.
 
+**Project that already has backlogs** (dated files, one `BACKLOG.md`, sprint files) or an existing ClickUp space: use **adopt** mode instead of setup (`/x-backlog adopt <workspace> <app> <my parts>`). It reads the backlogs in place, matches the cards that already exist, creates cards only for work not done yet, copies the space's statuses and tags, and assigns the user only to their own part. The paste-in prompt for this is `<templates>/pm/adopt-prompt.md`.
+
 ### Phase 3 — Run the audit
 
 For each detected repo, launch a `general-purpose` agent (in the background, in parallel if there are multiple repos) using the audit prompt template at `$KIT/claude-kit/templates/audit-prompt.md`.
