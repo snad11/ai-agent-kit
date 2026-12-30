@@ -119,6 +119,39 @@ OTHER = """# Delivery backlog
 - [x] **Done 2026-12-03** (on `mall/s09`)
 """
 
+WRAPPED = """# Wrapped backlog
+
+#### E5-S1 - Change a phone with a code
+
+- [ ] **Not done**
+
+As a signed-in shopper, I want to change my phone with a code,
+so that couriers can reach me
+now that phone sign-in is gone.
+
+- Given a valid code / When I confirm / Then the new phone is saved
+  and every other device is signed out
+  within a minute.
+- Given a wrong code / When I confirm / Then I see "Code not valid".
+- Given five wrong codes / When I try again / Then I am locked out
+for ten minutes.
+
+**Touches:** `specs/mall/plan.md` (refund row),
+`docs/notes.md`; and:
+- `backend/app/Services/OtpService.php`
+  - new method `verify`
+
+**How to test**
+
+1. Ask for a code. The log shows it.
+
+#### E5-S2 - Next story
+
+- [ ] **Not done**
+
+As a shopper, I want a second story, so that parsing goes on.
+"""
+
 CFG = {"pm": "clickup", "clickup": {"default_list": "L1"},
        "tags": {"areas": ["backend", "frontend"], "types": ["feature", "bug"], "repos": ["api", "web"]},
        "assignees": {"backend": "42", "frontend": ""}}
@@ -306,6 +339,35 @@ class SyncTest(unittest.TestCase):
         self.assertEqual([s["box"] for s in stories], ["x", " ", " ", "x"])
         self.assertEqual(stories[3]["epic"], "")
         self.assertEqual(stories[1]["touches"], "**Touches:** `webapp/src/app/`")
+
+    def _wrapped(self):
+        f = Path(self.dir.name) / "wrapped.md"
+        f.write_text(WRAPPED)
+        return ps.parse_backlog(f)[1]
+
+    def test_wrapped_story_and_acceptance_are_joined(self):
+        s1 = self._wrapped()[0]
+        self.assertEqual(s1["story"], "As a signed-in shopper, I want to change my phone with a code, "
+                                      "so that couriers can reach me now that phone sign-in is gone.")
+        self.assertEqual(s1["accept"], [
+            "- Given a valid code / When I confirm / Then the new phone is saved and every other device "
+            "is signed out within a minute.",
+            '- Given a wrong code / When I confirm / Then I see "Code not valid".',
+            "- Given five wrong codes / When I try again / Then I am locked out for ten minutes.",
+        ])
+
+    def test_wrapped_touches_feed_assignees(self):
+        s1 = self._wrapped()[0]
+        self.assertIn("backend", ps.touched_folders(s1["touches"]))
+        self.assertTrue(s1["touches"].startswith("**Touches:** `specs/mall/plan.md`"))
+        self.assertEqual(ps.resolve_assignees(s1, {"assignees": {"backend": "42"}}), (["42"], []))
+
+    def test_continuation_stops_at_blank_field_and_heading(self):
+        s1, s2 = self._wrapped()
+        self.assertEqual(s1["how_to_test"], "1. Ask for a code. The log shows it.")
+        self.assertNotIn("How to test", s1["touches"])
+        self.assertEqual(s2["id"], "E5-S2")
+        self.assertEqual(s2["story"], "As a shopper, I want a second story, so that parsing goes on.")
 
     def test_adopt_skip_done_and_default_assignee(self):
         f = Path(self.dir.name) / "BACKLOG.md"

@@ -306,6 +306,9 @@ if [ -n "$STACKS" ]; then
         fi
     done <<< "$STACKS"
 fi
+# The sync keeps only what sits below this sentinel; without it, rules added before the first sync are lost.
+printf '\n---\n\n%s\n\n%s\n' '<!-- kit-managed above — project rules below -->' \
+    '<!-- Add project-specific rules below. Anything below the sentinel survives `claude-sync.sh` runs. -->' >> "$RULES_TARGET"
 printf "\n"
 
 # ============================================================
