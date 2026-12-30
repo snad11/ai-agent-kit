@@ -21,7 +21,7 @@ in GitHub Copilot.
 | Path | What it is |
 |---|---|
 | `.github/copilot-instructions.md` | The file GitHub Copilot reads automatically. Rules index + memory clone. |
-| `.github/copilot-instructions.md` | Universal rule baseline plus auto-detected stack modules. |
+| `.github/rules.md` | Universal rule baseline plus auto-detected stack modules. |
 | `.github/scripts/` | Pre-commit scanner, hook + workflow installers, memory cloner. |
 | `.github/workflows/x-check.yml` | GitHub Actions check, staged into `.github/` by `install-hooks.sh`. |
 

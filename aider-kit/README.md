@@ -21,7 +21,7 @@ in Aider.
 | Path | What it is |
 |---|---|
 | `CONVENTIONS.md` | The file Aider reads automatically. Rules index + memory clone. |
-| `CONVENTIONS.md` | Universal rule baseline plus auto-detected stack modules. |
+| `.agents/rules.md` | Universal rule baseline plus auto-detected stack modules. |
 | `.agents/scripts/` | Pre-commit scanner, hook + workflow installers, memory cloner. |
 | `.agents/workflows/x-check.yml` | GitHub Actions check, staged into `.github/` by `install-hooks.sh`. |
 
