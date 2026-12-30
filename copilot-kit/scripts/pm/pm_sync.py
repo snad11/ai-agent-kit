@@ -16,7 +16,8 @@ Fenced code blocks are skipped. Per story it:
   - adds the story's **Tags:**, **Assignee:**, **Depends on:** and **Links:** to the task.
     It only ever adds: tags, people and links set by hand in the PM stay,
   - writes the card description from the story: the usage story (or **Goal:** line), its
-    Given / When / Then lines and its **How to test** steps. When that text changes in the file (a
+    Given / When / Then lines and its **How to test** steps; a usage story, Given line or
+    **Touches:** line wrapped over several lines is read in full. When that text changes in the file (a
     hash in the map file under "<id>#text" tells), the next sync rewrites it. A card somebody else
     wrote is marked "theirs" there: its title and description are never touched.
 A status pulled from the PM rewrites only that story's status line in the backlog file.
@@ -59,6 +60,8 @@ FIELD_RE = re.compile(r"^\*\*(Goal|Touches|Tags|Assignee|Depends on|Links):\*\*\
 HOW_TO_TEST_RE = re.compile(r"^\*\*How to test( it)?:?\*\*:?\s*$", re.I)
 BLOCK_END_RE = re.compile(r"^(\*\*[^*]+\*\*|#{1,6} )")
 ACCEPT_RE = re.compile(r"^- (Given|When|Then)\b")
+# A wrapped usage story, Given line or Touches list ends at a blank line, a field, a heading or a fence.
+CONT_END_RE = re.compile(r"^(\s*$|\*\*|#{1,6} |\s*```)")
 OLD_SYNC_LINE = "backlog-sync:"  # footer that older versions wrote on the cards they own
 THEIRS = "theirs"
 RANGE_RE = re.compile(r"\b(E\d+)-S(\d+) to (?:E\d+-)?S(\d+)\b")
@@ -121,12 +124,36 @@ def split_list(value):
     return [v for v in items if v and v.lower() not in ("none", "-", "n/a")]
 
 
+def continues(kind, line):
+    """True when a line carries on the wrapped story, Given line or Touches list above it.
+
+    A new bullet starts the next Given line and ends a story sentence, but Touches lists paths
+    as bullets, so there a bullet still belongs to the field.
+    """
+    if CONT_END_RE.match(line):
+        return False
+    if kind == "story":
+        return not line.lstrip().startswith("- ")
+    if kind == "accept":
+        return not line.startswith("- ")
+    return True
+
+
 def parse_backlog(path):
     """Return epics {E<n>: title} and stories [{id, title, epic, box, line_no, story, fields...}]."""
     lines = Path(path).read_text().splitlines()
     epics, stories, current, level = {}, [], None, 0
     reading_test = fence = outer_fence = False
+    cont = None  # "story", "accept" or "touches": the field a wrapped line still belongs to
     for i, line in enumerate(lines):
+        if cont and current and not reading_test:
+            if continues(cont, line):
+                if cont == "accept":
+                    current["accept"][-1] += " " + line.strip()
+                else:
+                    current[cont] += " " + line.strip()
+                continue
+            cont = None
         if not reading_test and line.lstrip().startswith("```"):
             outer_fence = not outer_fence
             continue
@@ -169,6 +196,7 @@ def parse_backlog(path):
             continue
         if ACCEPT_RE.match(line):
             current["accept"].append(line)
+            cont = "accept"
             continue
         s = STATUS_RE.match(line)
         if s and current["line_no"] is None:
@@ -180,7 +208,7 @@ def parse_backlog(path):
             if key == "Goal":
                 current["goal"] = value
             elif key == "Touches":
-                current["touches"] = line
+                current["touches"], cont = line, "touches"
             elif key == "Tags":
                 current["tags"] = split_list(value)
             elif key == "Assignee":
@@ -190,7 +218,7 @@ def parse_backlog(path):
             elif key == "Links":
                 current["links"] = ID_RE.findall(value)
         elif line.startswith("As ") and not current["story"]:
-            current["story"] = line
+            current["story"], cont = line, "story"
     for s in stories:
         if s["how_to_test"] is not None:
             s["how_to_test"] = "\n".join(s["how_to_test"]).strip("\n") or None
