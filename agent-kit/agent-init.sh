@@ -276,6 +276,9 @@ build_rules_to() {
             fi
         done <<< "$STACKS"
     fi
+    # The sync keeps only what sits below this sentinel; without it, rules added before the first sync are lost.
+    printf '\n---\n\n%s\n\n%s\n' '<!-- kit-managed above — project rules below -->' \
+        '<!-- Add project-specific rules below. Anything below the sentinel survives agent-sync.sh runs. -->' >> "$out"
     [ -n "$backup" ] && printf '  %sbacked up prior rules to %s%s\n' "$BLUE" "$backup" "$NC"
     # Explicit success: on a fresh install $backup is empty, so the test above
     # returns 1 and, as the last statement, would become the function's exit

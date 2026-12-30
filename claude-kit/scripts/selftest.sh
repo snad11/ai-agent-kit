@@ -56,6 +56,13 @@ check_clean() {
 
 printf "\n=== after claude-init.sh ===\n"
 check_clean "init"
+if [ "$(grep -c 'kit-managed above — project rules below' "$PROJ/.claude/rules.md")" = 1 ] \
+    && [ "$(grep -c 'Add project-specific rules below' "$PROJ/.claude/rules.md")" = 1 ]; then
+    pass "init: rules.md has the sentinel and one guide comment"
+else
+    fail "init: rules.md lacks the sentinel or has extra guide comments"
+fi
+cp "$PROJ/.claude/rules.md" "$WORK/rules-after-init.md"
 
 printf "\n=== scanner behaviour ===\n"
 HOOK="$PROJ/.claude/scripts/x-precommit.sh"
@@ -89,6 +96,35 @@ if ! bash "$KIT_DIR/claude-sync.sh" "$PROJ" >"$WORK/sync.log" 2>&1; then
     fail "claude-sync.sh failed"; sed 's/^/       /' "$WORK/sync.log"
 else
     check_clean "sync"
+    if cmp -s "$PROJ/.claude/rules.md" "$WORK/rules-after-init.md"; then
+        pass "sync right after init leaves rules.md unchanged"
+    else
+        fail "sync right after init changed rules.md"; diff "$WORK/rules-after-init.md" "$PROJ/.claude/rules.md" | head -20 | sed 's/^/       /'
+    fi
+fi
+
+printf "\n=== re-sync keeps one guide comment and the project rules ===\n"
+RULES="$PROJ/.claude/rules.md"
+GUIDE='<!-- Add project-specific rules below. Anything below the sentinel survives sync runs. -->'
+# Mimic a project hit by the old bug: extra guide comments above a project rule.
+printf '\n%s\n\n%s\n\n### X-01 - Sample project rule\n\nKeep me.\n' "$GUIDE" "$GUIDE" >> "$RULES"
+for run in 1 2; do
+    if ! bash "$KIT_DIR/claude-sync.sh" "$PROJ" >"$WORK/resync.log" 2>&1; then
+        fail "re-sync $run failed"; sed 's/^/       /' "$WORK/resync.log"; continue
+    fi
+    comments="$(grep -c 'Add project-specific rules below' "$RULES")"
+    rules="$(grep -c '^### X-01' "$RULES")"
+    if [ "$comments" = 1 ] && [ "$rules" = 1 ]; then
+        pass "re-sync $run: one guide comment, project rule kept"
+    else
+        fail "re-sync $run: $comments guide comment(s), $rules copy/copies of the project rule"
+    fi
+    [ "$run" = 1 ] && cp "$RULES" "$WORK/rules-after-1.md"
+done
+if cmp -s "$RULES" "$WORK/rules-after-1.md"; then
+    pass "a second re-sync changes nothing"
+else
+    fail "a second re-sync changed rules.md"; diff "$WORK/rules-after-1.md" "$RULES" | sed 's/^/       /'
 fi
 
 printf "\n"

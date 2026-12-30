@@ -103,7 +103,12 @@ if [ -f "$RULES_TARGET" ]; then
     cp "$RULES_TARGET" "$backup"
     printf "  backed up existing → ${BLUE}%s${NC}\n" "$backup"
     if grep -qF "$SENTINEL" "$RULES_TARGET"; then
-        PROJECT_TAIL="$(awk -v s="$SENTINEL" 'found{print} index($0,s){found=1}' "$RULES_TARGET")"
+        # The guide comment and its blank lines are re-written below; keeping them in the tail doubled them on every sync.
+        PROJECT_TAIL="$(awk -v s="$SENTINEL" '
+            found && /^<!-- Add project-specific rules below\. .*-->$/ { next }
+            found && !started && /^[[:space:]]*$/ { next }
+            found { started = 1; print }
+            index($0, s) { found = 1 }' "$RULES_TARGET")"
         lines="$(printf '%s\n' "$PROJECT_TAIL" | wc -l | tr -d ' ')"
         printf "  preserved %s lines of project-added rules\n" "$lines"
     else
