@@ -53,7 +53,7 @@ over every source file, line by line. Use background agents where the tool
 supports them. Write findings under `audits/`.
 
 ### Phase 4 — Rules
-Review `.github/copilot-instructions.md`. Append project-specific rules discovered in Phase 3, using
+Review `.github/rules.md`. Append project-specific rules discovered in Phase 3, using
 the existing ID scheme and the Why/Detect/Fix template.
 
 ### Phase 5 — Memory

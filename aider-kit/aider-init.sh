@@ -10,7 +10,7 @@
 #     bash aider-init.sh .
 #
 # Emits:
-#     CONVENTIONS.md            rules (universal baseline + detected stack modules)
+#     .agents/rules.md            rules (universal baseline + detected stack modules)
 #     CONVENTIONS.md           anchor file the agent reads, with memory cloned in
 #     no slash-command format for this agent
 #
@@ -32,7 +32,7 @@ ${BOLD}Usage:${NC}
     bash aider-init.sh [target-path]
 
 ${BOLD}Emits:${NC}
-    CONVENTIONS.md
+    .agents/rules.md
     CONVENTIONS.md
     no slash-command format for this agent
 
@@ -72,7 +72,7 @@ printf '  Memory:   %s\n\n' "$MEMORY_ROOT"
 # ============================================================
 # Directories
 # ============================================================
-mkdir -p "$(dirname "$TARGET/CONVENTIONS.md")"
+mkdir -p "$(dirname "$TARGET/.agents/rules.md")"
 mkdir -p "$(dirname "$TARGET/CONVENTIONS.md")"
 
 
@@ -109,7 +109,7 @@ printf '  %sok%s scripts/pm, templates/pm, workflows/pm-sync.yml\n\n' "$GREEN" "
 # Rules
 # ============================================================
 printf '%sBuilding rules...%s\n' "$BOLD" "$NC"
-RULES_OUT="$TARGET/CONVENTIONS.md"
+RULES_OUT="$TARGET/.agents/rules.md"
 STACKS="$(detect_stacks)"
 
 build_rules_to() {
@@ -139,7 +139,7 @@ build_rules_to() {
     return 0
 }
 build_rules_to "$RULES_OUT"
-printf '  %sok%s CONVENTIONS.md\n\n' "$GREEN" "$NC"
+printf '  %sok%s .agents/rules.md\n\n' "$GREEN" "$NC"
 
 # ============================================================
 # Commands / skills
@@ -189,7 +189,7 @@ ${GREEN}${BOLD}OK aider-init complete${NC}
 
 ${BOLD}Installed at:${NC}
   ${TARGET}/CONVENTIONS.md
-  ${TARGET}/CONVENTIONS.md
+  ${TARGET}/.agents/rules.md
   ${TARGET}/.agents/scripts/
 
 ${BOLD}Summary:${NC}

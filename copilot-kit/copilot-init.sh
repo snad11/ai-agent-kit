@@ -10,7 +10,7 @@
 #     bash copilot-init.sh .
 #
 # Emits:
-#     .github/copilot-instructions.md            rules (universal baseline + detected stack modules)
+#     .github/rules.md            rules (universal baseline + detected stack modules)
 #     .github/copilot-instructions.md           anchor file the agent reads, with memory cloned in
 #     .github/instructions/  (instructions commands generated from the shared skills)
 #
@@ -32,7 +32,7 @@ ${BOLD}Usage:${NC}
     bash copilot-init.sh [target-path]
 
 ${BOLD}Emits:${NC}
-    .github/copilot-instructions.md
+    .github/rules.md
     .github/copilot-instructions.md
     .github/instructions/  (instructions commands generated from the shared skills)
 
@@ -72,7 +72,7 @@ printf '  Memory:   %s\n\n' "$MEMORY_ROOT"
 # ============================================================
 # Directories
 # ============================================================
-mkdir -p "$(dirname "$TARGET/.github/copilot-instructions.md")"
+mkdir -p "$(dirname "$TARGET/.github/rules.md")"
 mkdir -p "$(dirname "$TARGET/.github/copilot-instructions.md")"
 mkdir -p "$TARGET/.github"
 mkdir -p "$TARGET/.github/instructions"
@@ -109,7 +109,7 @@ printf '  %sok%s scripts/pm, templates/pm, workflows/pm-sync.yml\n\n' "$GREEN" "
 # Rules
 # ============================================================
 printf '%sBuilding rules...%s\n' "$BOLD" "$NC"
-RULES_OUT="$TARGET/.github/copilot-instructions.md"
+RULES_OUT="$TARGET/.github/rules.md"
 STACKS="$(detect_stacks)"
 
 build_rules_to() {
@@ -139,7 +139,7 @@ build_rules_to() {
     return 0
 }
 build_rules_to "$RULES_OUT"
-printf '  %sok%s .github/copilot-instructions.md\n\n' "$GREEN" "$NC"
+printf '  %sok%s .github/rules.md\n\n' "$GREEN" "$NC"
 
 # ============================================================
 # Commands / skills
@@ -199,7 +199,7 @@ ${GREEN}${BOLD}OK copilot-init complete${NC}
 
 ${BOLD}Installed at:${NC}
   ${TARGET}/.github/copilot-instructions.md
-  ${TARGET}/.github/copilot-instructions.md
+  ${TARGET}/.github/rules.md
   ${TARGET}/.github/scripts/
 
 ${BOLD}Summary:${NC}
