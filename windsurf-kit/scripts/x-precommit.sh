@@ -95,6 +95,10 @@ ${RED}🔴 BLOCKING (commit refused):${NC}
   Q-17  Commit subject not Conventional Commits, or an epic/story id in the message
   Q-18  Epic/story id (E<n>-S<n>) in code, comments or repo docs
   X-02  Asset ownership bypass (OR createdBy IS NULL)
+  Q-21  Merge conflict leftovers (markers and stray branch names)
+  SW-01 Secrets in UserDefaults (Swift)
+  SW-02 Shell commands built from strings (Swift)
+  +     CRITICAL rules in .github/x-check.patterns
 
 ${YELLOW}🟡 WARNINGS (don't block, just flag):${NC}
   Q-01  TypeScript : any
@@ -103,6 +107,14 @@ ${YELLOW}🟡 WARNINGS (don't block, just flag):${NC}
   Q-07  FormData.fromMap (verify no un-awaited Futures)
   S-13  Raw error.message / toString() leaked to user (Node, Flutter, React)
   Q-18  Audit finding number (audit #N) in code, comments or repo docs
+  SW-03 try! and as! (Swift)
+  SW-04 print() in app code (Swift)
+  +     WARNING rules in .github/x-check.patterns
+
+${BOLD}Project settings (.github/x-check.conf):${NC}
+  allow_ai_coauthor=1       accept AI co-author trailers (turns Q-15 off)
+  commit_subject=warn       warn about non-conventional subjects instead of blocking
+  q13_allow_ellipsis=swift  file extensions where the ellipsis character is fine (a|b)
 
 For full rule details: .claude/rules.md
 EOF
@@ -118,6 +130,28 @@ read_file_content() {
     else
         git show ":${file}" 2>/dev/null || true
     fi
+}
+
+# Project settings and project-only patterns. CI reads both from the base branch, so a pull
+# request can't loosen the rules it is checked against.
+CONF_FILE=".github/x-check.conf"
+PATTERNS_FILE=".github/x-check.patterns"
+
+# Print a settings file: the base branch's copy in CI, the working copy otherwise. A base that
+# doesn't have the file yet (the pull request that adds it) falls back to the working copy.
+project_file() {
+    if [ -n "$CI_BASE_REF" ] && git cat-file -e "${CI_BASE_REF}:$1" 2>/dev/null; then
+        git show "${CI_BASE_REF}:$1"
+    else
+        cat "$1" 2>/dev/null || true
+    fi
+}
+
+# Print one setting. Args: key, default. The file is key=value lines and is never executed.
+setting() {
+    local value
+    value=$(project_file "$CONF_FILE" | grep -E "^$1=" | tail -1 | cut -d= -f2- | tr -d '[:space:]' || true)
+    printf "%s" "${value:-$2}"
 }
 
 # Emit a violation. Args: severity, rule_id, title, file, line, snippet, fix
@@ -143,7 +177,7 @@ emit_violation() {
 }
 
 # Scan the staged version of files for a regex pattern.
-# Args: severity, rule_id, title, regex, file_filter_regex, fix_hint, [exclude_regex]
+# Args: severity, rule_id, title, regex, file_filter_regex, fix_hint, [exclude_line_regex], [exclude_file_regex]
 scan_pattern() {
     local severity="$1"
     local rule="$2"
@@ -152,12 +186,17 @@ scan_pattern() {
     local file_filter="$5"
     local fix="$6"
     local exclude_pattern="${7:-}"
+    local exclude_files="${8:-}"
 
     local target_files
     if [ -z "$file_filter" ]; then
         target_files="$CODE_FILES"
     else
         target_files=$(printf "%s\n" "$CODE_FILES" | grep -E "$file_filter" 2>/dev/null || true)
+    fi
+
+    if [ -n "$exclude_files" ]; then
+        target_files=$(printf "%s\n" "$target_files" | grep -vE "$exclude_files" 2>/dev/null || true)
     fi
 
     [ -z "$target_files" ] && return 0
@@ -192,6 +231,7 @@ Q15_PATTERN='^[[:space:]]*co-authored-by:.*(anthropic|claude (code|opus|sonnet|h
 
 # Print every line of the commit message on stdin that credits an AI tool.
 q15_hits() {
+    if [ "$(setting allow_ai_coauthor 0)" = "1" ]; then cat >/dev/null; return 0; fi
     grep -v '^#' | grep -inE "$Q15_PATTERN" || true
 }
 
@@ -221,8 +261,18 @@ q17_hits() {
     printf "%s\n" "$message" | grep -nE "$Q17_STORY_ID" | sed 's/^/story id on line /' || true
 }
 
+# True when Q-17 hits must block. commit_subject=warn lets a plain subject through, for projects
+# that take outside contributions; a story id always blocks.
+q17_blocks() {
+    [ "$(setting commit_subject block)" != "warn" ] || printf "%s\n" "$1" | grep -q '^story id'
+}
+
 report_q17() {
-    printf "${RED}${BOLD}🔴 Q-17 Commit message format${NC} (%s)\n" "$1"
+    if [ "$(setting commit_subject block)" = "warn" ] && ! printf "%s\n" "$2" | grep -q '^story id'; then
+        printf "${YELLOW}${BOLD}🟡 Q-17 Commit message format${NC} (%s)\n" "$1"
+    else
+        printf "${RED}${BOLD}🔴 Q-17 Commit message format${NC} (%s)\n" "$1"
+    fi
     printf "%s\n" "$2" | sed 's/^/   /'
     printf "   ${BOLD}Fix:${NC} write the subject as type(scope): summary and drop the story id; the backlog keeps the mapping. See Q-17.\n\n"
 }
@@ -239,7 +289,7 @@ if [ "$(basename "$0")" = "commit-msg" ]; then
     hits=$(q17_hits < "$message_file")
     if [ -n "$hits" ]; then
         report_q17 "this commit" "$hits"
-        blocked=1
+        if q17_blocks "$hits"; then blocked=1; fi
     fi
     if [ "$blocked" -eq 1 ]; then
         printf "${RED}${BOLD}❌ x-precommit: commit message BLOCKED${NC}\n"
@@ -275,8 +325,9 @@ case "${1:-}" in
             echo "${RED}--ci-messages requires an existing base ref (e.g. --ci-messages origin/main)${NC}" >&2
             exit 2
         fi
+        CI_BASE_REF="$base"
         failed=0
-        for sha in $(git rev-list "$base"..HEAD); do
+        for sha in $(git rev-list --no-merges "$base"..HEAD); do
             hits=$(git log -1 --format=%B "$sha" | q15_hits)
             if [ -n "$hits" ]; then
                 report_q15 "$(git rev-parse --short "$sha")" "$hits"
@@ -285,10 +336,10 @@ case "${1:-}" in
             hits=$(git log -1 --format=%B "$sha" | q17_hits)
             if [ -n "$hits" ]; then
                 report_q17 "$(git rev-parse --short "$sha")" "$hits"
-                failed=1
+                if q17_blocks "$hits"; then failed=1; fi
             fi
         done
-        [ "$failed" -eq 0 ] && printf "${GREEN}${BOLD}✅ x-precommit: commit messages are clean (no AI attribution, conventional subjects, no story ids)${NC}\n"
+        [ "$failed" -eq 0 ] && printf "${GREEN}${BOLD}✅ x-precommit: commit messages pass${NC}\n"
         exit "$failed"
         ;;
     --test)
@@ -470,6 +521,7 @@ scan_pattern "WARNING" "Q-03" "console.log in committed code" \
     'console\.(log|debug)\(' \
     '\.(ts|tsx|js|jsx)$' \
     "Use the structured logger (NestJS Logger / pino / etc.). console.log is for ad-hoc debugging only." \
+    '' \
     'src/test|\.test\.|\.spec\.|tests/|__tests__|next\.config|playwright\.config'
 
 # Q-03: print() in Dart files (non-test)
@@ -477,6 +529,7 @@ scan_pattern "WARNING" "Q-03" "print() in Dart code" \
     '^[[:space:]]*print\(' \
     '\.dart$' \
     "Use a logger package (logger, talker, etc.). print() is for tests/debug only." \
+    '' \
     'test/|_test\.dart|\.g\.dart|\.freezed\.dart'
 
 # Q-07: FormData.fromMap (manual verification needed for Future bug - mobile audit critical)
@@ -515,6 +568,7 @@ scan_pattern "WARNING" "Q-01" "TypeScript : any" \
     ':[[:space:]]*any[^a-zA-Z0-9_]|:[[:space:]]*any$|as[[:space:]]+any[^a-zA-Z0-9_]|as[[:space:]]+any$' \
     '\.(ts|tsx)$' \
     "Define a proper type or use unknown + a type guard." \
+    '' \
     '\.test\.|\.spec\.|\.d\.ts$|tests/|__tests__'
 
 # ============================================================
@@ -544,10 +598,15 @@ if command -v python3 >/dev/null 2>&1; then
             # working tree is rarely meaningful here.
             content=$(read_file_content "$file")
             [ -z "$content" ] && continue
-            hits=$(printf "%s" "$content" | python3 -c '
-import re, sys
+            allowed=""
+            if printf "%s" "$file" | grep -qE "\.($(setting q13_allow_ellipsis none))$"; then allowed="…"; fi
+            hits=$(printf "%s" "$content" | Q13_ALLOWED="$allowed" python3 -c '
+import os, re, sys
+allowed = os.environ.get("Q13_ALLOWED", "")
 pat = re.compile(r"[–—…‘’“”​‌‍﻿]")
 for i, line in enumerate(sys.stdin, 1):
+    for ch in allowed:
+        line = line.replace(ch, "...")
     if pat.search(line):
         ch = pat.search(line).group()
         print(f"{i}:U+{ord(ch):04X}:{line.rstrip()[:120]}")
@@ -575,14 +634,20 @@ scan_pattern "CRITICAL" "Q-13" "Decorative HTML entity (&mdash;/&ndash;/&hellip;
 # Q-18: backlog and audit tracking ids in code, comments and repo docs. Shell scripts are left
 # out so this scanner, which names its own rules, never flags itself.
 Q18_FILES='\.(ts|tsx|js|jsx|dart|kt|swift|py|php|go|rb|java|cs|html|css|scss|vue|svelte|astro|md|ya?ml|toml|xml)$'
+# The rules file quotes the ids it forbids.
+Q18_EXEMPT='(^|/)rules\.md$|(^|/)rules/[^/]+\.md$'
 scan_pattern "CRITICAL" "Q-18" "Epic/story id in code" \
     "$Q17_STORY_ID" \
     "$Q18_FILES" \
-    "Say what the code does or guards against instead of naming the backlog story. See Q-18."
+    "Say what the code does or guards against instead of naming the backlog story. See Q-18." \
+    '' \
+    "$Q18_EXEMPT"
 scan_pattern "WARNING" "Q-18" "Audit finding number in code" \
     '[Aa]udit (Critical |High |Medium |Low )?#[0-9]+|\(audit [A-Z]*[0-9]+' \
     "$Q18_FILES" \
-    "Describe the threat in plain words instead of citing the audit finding. See Q-18."
+    "Describe the threat in plain words instead of citing the audit finding. See Q-18." \
+    '' \
+    "$Q18_EXEMPT"
 
 # ============================================================
 # S-02: Committed .env files (special-case: filename check, not content)
@@ -598,6 +663,64 @@ if [ -n "$ENV_FILES" ]; then
         VIOLATIONS=$((VIOLATIONS + 1))
     done <<< "$ENV_FILES"
 fi
+
+# ============================================================
+# Q-21: leftovers from resolving a merge conflict. Deleting only the arrows leaves the branch
+# name behind on a line of its own, which breaks the build.
+# ============================================================
+
+scan_pattern "CRITICAL" "Q-21" "Merge conflict marker left in file" \
+    '^(<{7}|>{7}|[|]{7})( |$)' \
+    '' \
+    "Finish resolving the conflict, then delete the whole marker line, including the branch name."
+scan_pattern "CRITICAL" "Q-21" "Branch name left over from a merge conflict" \
+    '^[[:space:]]*(HEAD|main|master|develop|development|staging|(feature|feat|fix|bugfix|hotfix|chore|release)/[A-Za-z0-9._/-]+)[[:space:]]*$' \
+    '\.(ts|tsx|js|jsx|dart|kt|swift|py|php|go|rs|java|cs)$' \
+    "Delete this line. It is the label from a conflict marker, not code."
+
+# ============================================================
+# Swift
+# ============================================================
+
+SWIFT_TESTS='(^|/)[A-Za-z0-9]*Tests?/|Tests?\.swift$'
+scan_pattern "CRITICAL" "SW-01" "Secret stored in UserDefaults" \
+    '(UserDefaults|AppStorage).*"[^"]*([Tt]oken|[Pp]assword|[Ss]ecret|[Aa][Pp][Ii]_?[Kk]ey)[^"]*"' \
+    '\.swift$' \
+    "Store it in the Keychain. UserDefaults is a plain file that any app can read."
+scan_pattern "CRITICAL" "SW-02" "Shell command built from a string" \
+    '"/bin/(ba|z)?sh"' \
+    '\.swift$' \
+    "Run the program directly with Process and an arguments array, so a file name can't become a command."
+scan_pattern "WARNING" "SW-03" "try! or as! can crash the app" \
+    '(^|[^A-Za-z])(try!|as!)[[:space:]]' \
+    '\.swift$' \
+    "Use do/catch, try? or as? and handle the failure." \
+    '' \
+    "$SWIFT_TESTS"
+scan_pattern "WARNING" "SW-04" "print() in app code" \
+    '^[[:space:]]*(print|debugPrint|NSLog)\(' \
+    '\.swift$' \
+    "Use Logger from the os framework, or remove it." \
+    '' \
+    "$SWIFT_TESTS|(^|/)main\.swift$|CLI/"
+
+# ============================================================
+# Project patterns: .github/x-check.patterns, one tab-separated rule per line:
+#   severity  id  title  file-regex  pattern  exclude-file-regex (or -)  fix
+# ============================================================
+
+while IFS=$'\t' read -r p_severity p_id p_title p_files p_pattern p_exclude p_fix; do
+    case "$p_severity" in
+        ''|'#'*) continue ;;
+        CRITICAL|WARNING) ;;
+        *) printf "%s: unknown severity: %s\n" "$PATTERNS_FILE" "$p_severity" >&2; exit 2 ;;
+    esac
+    if [ -z "$p_fix" ]; then
+        printf "%s: rule %s needs seven tab-separated fields\n" "$PATTERNS_FILE" "$p_id" >&2; exit 2
+    fi
+    [ "$p_exclude" = "-" ] && p_exclude=""
+    scan_pattern "$p_severity" "$p_id" "$p_title" "$p_pattern" "$p_files" "$p_fix" "" "$p_exclude"
+done < <(project_file "$PATTERNS_FILE")
 
 # ============================================================
 # Report

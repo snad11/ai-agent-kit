@@ -164,6 +164,7 @@ detect_stacks() {
     fi
 
     # Mobile stacks
+    if find "$TARGET" -maxdepth 4 \( -name "Package.swift" -o -name "*.xcodeproj" \) -not -path "*/node_modules/*" -not -path "*/.build/*" -not -path "*/ios/*" -not -path "*/macos/*" -not -path "*/Pods/*" 2>/dev/null | head -1 | grep -q .; then detected+=("apple-swift"); fi
     if find "$TARGET" -maxdepth 3 -name "pubspec.yaml" 2>/dev/null | head -1 | grep -q .; then
         detected+=("mobile-flutter")
     fi
@@ -257,6 +258,9 @@ printf "  ${GREEN}✓${NC} workflows/x-check.yml\n\n"
 printf "${BOLD}Copying templates...${NC}\n"
 mkdir -p "$TARGET/.claude/templates"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.claude/templates/audit-prompt.md"
+# install-workflows.sh copies this into .github/scripts; without it the workflow install fails.
+mkdir -p "$TARGET/.claude/templates/ci"
+subst_copy "$KIT_DIR/templates/ci/verified_tree.sh" "$TARGET/.claude/templates/ci/verified_tree.sh"
 printf "  ${GREEN}✓${NC} templates/audit-prompt.md\n"
 
 # PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).

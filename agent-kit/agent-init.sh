@@ -142,6 +142,7 @@ detect_stacks() {
     elif grep -rIl --include="pyproject.toml" --include="requirements*.txt" -e "fastapi" "$TARGET" 2>/dev/null | head -1 | grep -q .; then
         detected+=("backend-fastapi")
     fi
+    if find "$TARGET" -maxdepth 4 \( -name "Package.swift" -o -name "*.xcodeproj" \) -not -path "*/node_modules/*" -not -path "*/.build/*" -not -path "*/ios/*" -not -path "*/macos/*" -not -path "*/Pods/*" 2>/dev/null | head -1 | grep -q .; then detected+=("apple-swift"); fi
     if find "$TARGET" -maxdepth 3 -name "pubspec.yaml" 2>/dev/null | head -1 | grep -q .; then detected+=("mobile-flutter"); fi
     if find "$TARGET" -maxdepth 3 -name "app.json" 2>/dev/null | head -1 | grep -q .; then
         if grep -l "react-native" "$TARGET"/package.json 2>/dev/null | head -1 | grep -q .; then detected+=("mobile-react-native"); fi
@@ -237,6 +238,9 @@ printf '%sCopying workflow + templates -> .agents/...%s\n' "$BOLD" "$NC"
 subst_copy "$KIT_DIR/workflows/x-check.yml" "$TARGET/.agents/workflows/x-check.yml"
 printf '  %sok%s workflows/x-check.yml\n' "$GREEN" "$NC"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.agents/templates/audit-prompt.md"
+# install-workflows.sh copies this into .github/scripts; without it the workflow install fails.
+mkdir -p "$TARGET/.agents/templates/ci"
+subst_copy "$KIT_DIR/templates/ci/verified_tree.sh" "$TARGET/.agents/templates/ci/verified_tree.sh"
 printf '  %sok%s templates/audit-prompt.md\n\n' "$GREEN" "$NC"
 
 # PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).

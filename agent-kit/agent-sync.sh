@@ -106,6 +106,9 @@ esac
 printf '%sSyncing templates + scripts...%s\n' "$BOLD" "$NC"
 mkdir -p "$TARGET/.agents/templates" "$TARGET/.agents/scripts"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.agents/templates/audit-prompt.md"
+# install-workflows.sh copies this into .github/scripts; without it the workflow install fails.
+mkdir -p "$TARGET/.agents/templates/ci"
+subst_copy "$KIT_DIR/templates/ci/verified_tree.sh" "$TARGET/.agents/templates/ci/verified_tree.sh"
 for script in x-precommit.sh install-hooks.sh install-workflows.sh plan-mode-context.sh plan-mode-context.zcode.sh clone-memory.sh install-plan-hook.sh; do
     [ -f "$KIT_DIR/scripts/$script" ] || continue
     subst_copy "$KIT_DIR/scripts/$script" "$TARGET/.agents/scripts/$script"

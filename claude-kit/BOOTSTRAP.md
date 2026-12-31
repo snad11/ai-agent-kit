@@ -146,6 +146,7 @@ OR do it manually if the script isn't available:
      - React (non-Next) detected → append `claude-kit/rules/frontend-react.md`
      - Vue (non-Nuxt) detected → append `claude-kit/rules/frontend-vue.md`
      - Nuxt detected → append `claude-kit/rules/frontend-nuxt.md` (also append vue.md first since nuxt extends it)
+     - Swift detected (Package.swift or Xcode project) → append `claude-kit/rules/apple-swift.md`
      - Flutter detected → append `claude-kit/rules/mobile-flutter.md`
      - React Native detected → append `claude-kit/rules/mobile-react-native.md`
    - Write the combined file to `<project>/.claude/rules.md`

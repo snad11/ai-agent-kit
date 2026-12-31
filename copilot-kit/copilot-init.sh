@@ -96,6 +96,9 @@ printf '  %sok%s workflows/x-check.yml\n' "$GREEN" "$NC"
 
 mkdir -p "$TARGET/.github/templates"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.github/templates/audit-prompt.md"
+# install-workflows.sh copies this into .github/scripts; without it the workflow install fails.
+mkdir -p "$TARGET/.github/templates/ci"
+subst_copy "$KIT_DIR/templates/ci/verified_tree.sh" "$TARGET/.github/templates/ci/verified_tree.sh"
 printf '  %sok%s templates/audit-prompt.md\n' "$GREEN" "$NC"
 
 # PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).

@@ -170,6 +170,15 @@ Two things vary by agent: whether the skills become invokable commands (see the 
 and whether the plan-mode hook is auto-registered — only Claude Code and ZCode expose a
 `UserPromptSubmit` hook, so other kits install the script without wiring it up.
 
+### Settings and rules for one project
+
+Two optional files in the project change the automatic check without editing the scanner:
+
+- `.github/x-check.conf`: `allow_ai_coauthor=1`, `commit_subject=warn`, `q13_allow_ellipsis=swift`.
+- `.github/x-check.patterns`: extra rules, one per line, tab-separated: severity, id, title, file regex, pattern, file regex to skip (or `-`), fix.
+
+In CI the scanner and both files are read from the base branch, so a pull request can't loosen its own check.
+
 ## Maintaining the kits
 
 `agent-kit` is the source of truth. The other kits are mirrors plus a generated installer,
@@ -204,9 +213,9 @@ else. Do not read a version from any other file.
 
 | Component | Version |
 |---|---|
-| `agent-kit` | 1.3 |
-| `claude-kit` | 1.3 |
-| `gemini-kit`, `copilot-kit`, `cursor-kit`, `windsurf-kit`, `cline-kit`, `codex-kit`, `amp-kit`, `zed-kit`, `aider-kit` | 1.1 |
+| `agent-kit` | 1.4 |
+| `claude-kit` | 1.4 |
+| `gemini-kit`, `copilot-kit`, `cursor-kit`, `windsurf-kit`, `cline-kit`, `codex-kit`, `amp-kit`, `zed-kit`, `aider-kit` | 1.2 |
 | `PROMPT_GENERATOR.md` | 3.0 |
 
 Agent conventions move fast. The anchor path and command format for each kit are recorded
