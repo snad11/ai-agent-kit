@@ -71,6 +71,7 @@ This does the mechanical file copies instantly. Then open Claude Code in the pro
 | **React (Vite/CRA)** | `rules/frontend-react.md` | Data fetching, error boundaries, memoization, stable list keys |
 | **Vue 3** | `rules/frontend-vue.md` | Composition API, Pinia, VeeValidate, reactive patterns, `v-html` sanitization |
 | **Nuxt 3** | `rules/frontend-nuxt.md` | `useFetch`/`useAsyncData`, server routes auth, `useState` SSR safety, `useRuntimeConfig` |
+| **Swift (macOS, iOS)** | `rules/apple-swift.md` | Keychain, no shell strings, no force unwraps, background work, accessibility |
 | **Flutter / Dart** | `rules/mobile-flutter.md` | Loading states, Riverpod select, const constructors, secure storage, upload await |
 | **React Native** | `rules/mobile-react-native.md` | SecureStore, FlatList, memoization, image caching, permission manifests |
 

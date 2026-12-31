@@ -91,6 +91,58 @@ else
     pass "scanner still catches Q-13"
 fi
 
+# expect <label> <found|clean> <rule> <file> <content>: scan one staged file for one rule.
+expect() {
+    local label="$1" want="$2" rule="$3" file="$4" got=clean
+    mkdir -p "$PROJ/$(dirname "$file")"
+    printf '%b' "$5" > "$PROJ/$file"
+    git -C "$PROJ" add -f "$file"
+    (cd "$PROJ" && NO_COLOR=1 bash "$HOOK") >"$WORK/scan.log" 2>&1
+    grep -A1 "$rule " "$WORK/scan.log" | grep -qF "$file" && got=found
+    if [ "$got" = "$want" ]; then pass "$label"; else fail "$label (wanted $want, got $got)"; fi
+    git -C "$PROJ" rm -qf --cached "$file"; rm -f "$PROJ/$file"
+}
+expect "conflict marker blocked" found Q-21 src/a.swift '<<<<<<< HEAD\nlet a = 1\n'
+expect "leftover branch name blocked" found Q-21 src/a.swift 'let a = 1\nfeature/login\n'
+expect "indented leftover main blocked" found Q-21 src/a.swift 'let a = 1\n        main\n'
+expect "ordinary code isn't a conflict" clean Q-21 src/a.swift 'let main = 1\nmain()\n'
+expect "secret in UserDefaults blocked" found SW-01 src/a.swift 'UserDefaults.standard.set(t, forKey: "authToken")\n'
+expect "shell string blocked" found SW-02 src/a.swift 'let shell = "/bin/sh"\n'
+expect "try! flagged in app code" found SW-03 src/a.swift 'let a = try! load()\n'
+expect "try! fine in tests" clean SW-03 Tests/ATests.swift 'let a = try! load()\n'
+expect "console.log flagged" found Q-03 src/a.ts 'console.log(1)\n'
+expect "console.log fine in tests" clean Q-03 src/a.test.ts 'console.log(1)\n'
+expect "ellipsis blocked by default" found Q-13 src/a.swift 'let a = "Scan…"\n'
+
+mkdir -p "$PROJ/.github"
+printf 'allow_ai_coauthor=1\ncommit_subject=warn\nq13_allow_ellipsis=swift\n' > "$PROJ/.github/x-check.conf"
+printf 'CRITICAL\tP-01\tDelete outside Remover\t\\.swift$\ttrashItem\\(\tRemover\\.swift$\tUse Remover.\n' > "$PROJ/.github/x-check.patterns"
+expect "ellipsis allowed by setting" clean Q-13 src/a.swift 'let a = "Scan…"\n'
+expect "setting leaves other characters blocked" found Q-13 src/a.swift 'let a = "Scan — now…"\n'
+expect "project pattern blocks" found P-01 src/a.swift 'x.trashItem(at: u)\n'
+expect "project pattern honours its exception" clean P-01 src/Remover.swift 'x.trashItem(at: u)\n'
+
+cp "$HOOK" "$WORK/commit-msg"
+message() {
+    printf '%b' "$4" > "$WORK/msg"; local got=allowed
+    (cd "$PROJ" && NO_COLOR=1 bash "$WORK/commit-msg" "$WORK/msg") >/dev/null 2>&1 || got=blocked
+    if [ "$got" = "$2" ]; then pass "$1"; else fail "$1 (got $got)"; fi
+}
+message "co-author allowed by setting" allowed - 'fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n'
+message "plain subject allowed by setting" allowed - 'Fix the thing\n'
+message "story id still blocked" blocked - 'fix: E3-S7 thing\n'
+rm -rf "$PROJ/.github"
+message "co-author blocked by default" blocked - 'fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n'
+message "plain subject blocked by default" blocked - 'Fix the thing\n'
+
+if bash "$PROJ/.claude/scripts/install-workflows.sh" root >"$WORK/wf.log" 2>&1 \
+    && [ -f "$PROJ/.github/scripts/verified_tree.sh" ] && [ -f "$PROJ/.github/workflows/x-check.yml" ]; then
+    pass "workflow installs right after init"
+else
+    fail "workflow install after init"; tail -3 "$WORK/wf.log" | sed 's/^/       /'
+fi
+rm -rf "$PROJ/.github"
+
 printf "\n=== after claude-sync.sh ===\n"
 if ! bash "$KIT_DIR/claude-sync.sh" "$PROJ" >"$WORK/sync.log" 2>&1; then
     fail "claude-sync.sh failed"; sed 's/^/       /' "$WORK/sync.log"

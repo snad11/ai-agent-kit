@@ -41,6 +41,13 @@ if os.path.exists(path):
             data = {}
 # Q-15: stop Claude Code from appending its co-author trailer / PR footer.
 no_attr = {"attribution": {"commit": "", "pr": ""}, "includeCoAuthoredBy": False}
+# A project that sets allow_ai_coauthor=1 keeps Claude Code's own trailer.
+conf = os.path.join(os.path.dirname(path), "..", ".github", "x-check.conf")
+if os.path.exists(conf) and any(l.strip() == "allow_ai_coauthor=1" for l in open(conf)):
+    for key, value in no_attr.items():
+        if data.get(key) == value:
+            del data[key]
+    no_attr = {}
 attr_changed = any(data.get(k) != v for k, v in no_attr.items())
 data.update(no_attr)
 hooks = data.setdefault("hooks", {})

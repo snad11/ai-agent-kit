@@ -65,8 +65,9 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE="origin/${{ github.event.pull_request.base.ref }}"
           else
-            # Push event: compare against the previous commit
-            BASE="HEAD~1"
+            # Push event: compare against what the branch pointed to before the push
+            BASE="${{ github.event.before }}"
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE="HEAD~1"
           fi
           echo "ref=$BASE" >> "$GITHUB_OUTPUT"
           echo "Base ref: $BASE"
@@ -79,7 +80,11 @@ jobs:
             echo "Run 'bash <project-root>/.claude/scripts/install-workflows.sh <repo>' to deploy it."
             exit 1
           fi
-          chmod +x .github/scripts/x-precommit.sh
+          # Use the base branch's scanner when it has one, so a pull request can't edit the
+          # check it has to pass. Changes to .github/ still need a person to review them.
+          SCANNER="$RUNNER_TEMP/x-precommit.sh"
+          git show "${{ steps.base.outputs.ref }}:.github/scripts/x-precommit.sh" > "$SCANNER" 2>/dev/null \
+            || cp .github/scripts/x-precommit.sh "$SCANNER"
 
       - name: Run x-precommit in CI mode
         id: check
@@ -87,9 +92,9 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          NO_COLOR=1 bash .github/scripts/x-precommit.sh --ci ${{ steps.base.outputs.ref }} 2>&1 | tee x-check-output.txt
+          NO_COLOR=1 bash "$RUNNER_TEMP/x-precommit.sh" --ci ${{ steps.base.outputs.ref }} 2>&1 | tee x-check-output.txt
           EXIT=${PIPESTATUS[0]}
-          NO_COLOR=1 bash .github/scripts/x-precommit.sh --ci-messages ${{ steps.base.outputs.ref }} 2>&1 | tee -a x-check-output.txt
+          NO_COLOR=1 bash "$RUNNER_TEMP/x-precommit.sh" --ci-messages ${{ steps.base.outputs.ref }} 2>&1 | tee -a x-check-output.txt
           [ "${PIPESTATUS[0]}" -ne 0 ] && EXIT=1
           # Count violations from output for the summary.
           # Use `|| true` (NOT `|| echo 0`): when grep finds 0 matches it prints "0" AND exits 1,

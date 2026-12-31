@@ -74,6 +74,9 @@ printf "\n"
 printf "${BOLD}Syncing templates...${NC}\n"
 mkdir -p "$TARGET/.claude/templates"
 subst_copy "$KIT_DIR/templates/audit-prompt.md" "$TARGET/.claude/templates/audit-prompt.md"
+# install-workflows.sh copies this into .github/scripts; without it the workflow install fails.
+mkdir -p "$TARGET/.claude/templates/ci"
+subst_copy "$KIT_DIR/templates/ci/verified_tree.sh" "$TARGET/.claude/templates/ci/verified_tree.sh"
 printf "  ${GREEN}✓${NC} templates/audit-prompt.md\n"
 
 # PM sync engine, backlog templates and the pm-sync workflow (read by /x-backlog).

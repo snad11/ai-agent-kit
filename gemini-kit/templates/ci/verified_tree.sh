@@ -29,9 +29,11 @@ salt="${VERIFY_SALT:-v1}"
 tree="$(git rev-parse 'HEAD^{tree}')"
 marker="verified-$salt-$tree"
 
+# Markers uploaded by a fork's pull request are ignored: its author controls that run and
+# could upload one without passing anything.
 # Any lookup failure falls back to a full run: skipping must never hide unverified code.
 count="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$marker&per_page=5" \
-    --jq '[.artifacts[] | select(.expired == false)] | length' 2>/dev/null)" || count=0
+    --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length' 2>/dev/null)" || count=0
 [[ "$count" =~ ^[0-9]+$ ]] || count=0
 
 verified=false

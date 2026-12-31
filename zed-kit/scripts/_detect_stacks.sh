@@ -24,6 +24,7 @@ detect_stacks() {
     if find "$TARGET" -maxdepth 3 -name "artisan" 2>/dev/null | head -1 | grep -q .; then d+=("backend-laravel"); fi
     if find "$TARGET" -maxdepth 3 -name "manage.py" 2>/dev/null | head -1 | grep -q .; then d+=("backend-django"); fi
     if grep -rIl --include="pyproject.toml" --include="requirements*.txt" -e "fastapi" "$TARGET" 2>/dev/null | head -1 | grep -q .; then d+=("backend-fastapi"); fi
+    if find "$TARGET" -maxdepth 4 \( -name "Package.swift" -o -name "*.xcodeproj" \) -not -path "*/node_modules/*" -not -path "*/.build/*" -not -path "*/ios/*" -not -path "*/macos/*" -not -path "*/Pods/*" 2>/dev/null | head -1 | grep -q .; then d+=("apple-swift"); fi
     if find "$TARGET" -maxdepth 3 -name "pubspec.yaml" 2>/dev/null | head -1 | grep -q .; then d+=("mobile-flutter"); fi
     if find "$TARGET" -maxdepth 3 -name "metro.config.*" 2>/dev/null | head -1 | grep -q .; then d+=("mobile-react-native"); fi
     [ ${#d[@]} -eq 0 ] && return 0
